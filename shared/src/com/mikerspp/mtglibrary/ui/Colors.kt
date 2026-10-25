@@ -1,5 +1,6 @@
 package com.mikerspp.mtglibrary.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -28,3 +29,7 @@ fun colorBrush(colors: String, alpha: Float): Brush {
 private val euroFormat: NumberFormat = NumberFormat.getCurrencyInstance().apply { currency = Currency.getInstance("EUR") }
 
 fun euro(value: Double?): String = if (value == null) "—" else euroFormat.format(value)
+
+val LocalHiResImages = staticCompositionLocalOf { false }
+
+fun largeImage(url: String?): String? = url?.replace("/normal/", "/large/")

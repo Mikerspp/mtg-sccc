@@ -49,13 +49,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.ui.CARD_RATIO
+import com.mikerspp.mtglibrary.ui.LocalHiResImages
+import com.mikerspp.mtglibrary.ui.largeImage
 
 enum class ViewMode(val label: String) {
     LIST("List"),
@@ -63,6 +67,14 @@ enum class ViewMode(val label: String) {
     BINDER("Binder"),
     SHELVES("Shelves"),
 }
+
+enum class CardSize(val label: String, val phoneColumns: Int, val galleryMin: Dp, val shelfPhone: Dp, val shelfWide: Dp) {
+    SMALL("Small", 4, 130.dp, 84.dp, 130.dp),
+    MEDIUM("Medium", 3, 185.dp, 104.dp, 175.dp),
+    LARGE("Large", 2, 250.dp, 136.dp, 230.dp),
+}
+
+private val WIDE = 600.dp
 
 enum class Grouping(val label: String) {
     TYPE("type"),
@@ -98,7 +110,16 @@ interface KeyValueStore {
 class ViewState(private val store: KeyValueStore, private val scope: String) {
     var mode by mutableStateOf(enumOr(store.get("$scope.mode"), ViewMode.LIST))
         private set
-    var columns by mutableIntStateOf(store.get("$scope.columns")?.toIntOrNull() ?: 3)
+    var size by mutableStateOf(
+        enumOr(
+            store.get("$scope.size"),
+            when (store.get("$scope.columns")?.toIntOrNull()) {
+                2 -> CardSize.LARGE
+                4 -> CardSize.SMALL
+                else -> CardSize.MEDIUM
+            },
+        )
+    )
         private set
     var grouping by mutableStateOf(enumOr(store.get("$scope.grouping"), Grouping.TYPE))
         private set
@@ -108,9 +129,9 @@ class ViewState(private val store: KeyValueStore, private val scope: String) {
         store.put("$scope.mode", value.name)
     }
 
-    fun cycleColumns() {
-        columns = if (columns >= 4) 2 else columns + 1
-        store.put("$scope.columns", columns.toString())
+    fun cycleSize() {
+        size = CardSize.entries[(size.ordinal + 1) % CardSize.entries.size]
+        store.put("$scope.size", size.name)
     }
 
     fun updateGrouping(value: Grouping) {
@@ -146,9 +167,9 @@ fun ViewMenu(state: ViewState) {
                     },
                 )
             }
-            if (state.mode == ViewMode.GALLERY) {
+            if (state.mode == ViewMode.GALLERY || state.mode == ViewMode.SHELVES) {
                 HorizontalDivider()
-                DropdownMenuItem(text = { Text("Cards per row: ${state.columns}") }, onClick = { state.cycleColumns() })
+                DropdownMenuItem(text = { Text("Card size: ${state.size.label}") }, onClick = { state.cycleSize() })
             }
             if (state.mode == ViewMode.SHELVES) {
                 HorizontalDivider()
@@ -206,6 +227,7 @@ fun CardCollection(
     pinned: Pair<String, List<CardItem>>? = null,
     listSections: Boolean = false,
     emptyText: String? = null,
+    bottomPadding: Dp = 88.dp,
     row: @Composable (CardItem) -> Unit,
 ) {
     val all = remember(items, pinned) { (pinned?.second ?: emptyList()) + items }
@@ -213,46 +235,50 @@ fun CardCollection(
         if (emptyText != null) Text(emptyText, modifier.padding(24.dp))
         return
     }
-    when (state.mode) {
-        ViewMode.LIST -> {
-            val sections = remember(items, pinned, listSections) {
-                buildList {
-                    if (pinned != null) add(pinned)
-                    if (listSections) addAll(groupItems(items, Grouping.TYPE)) else add("" to items)
-                }
-            }
-            LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                sections.forEach { (title, list) ->
-                    if (title.isNotEmpty()) {
-                        item(key = "header-$title") { SectionHeader(title, list.sumOf { it.quantity }) }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = maxWidth >= WIDE
+        when (state.mode) {
+            ViewMode.LIST -> {
+                val sections = remember(items, pinned, listSections) {
+                    buildList {
+                        if (pinned != null) add(pinned)
+                        if (listSections) addAll(groupItems(items, Grouping.TYPE)) else add("" to items)
                     }
-                    items(list, key = { it.key }) { row(it) }
+                }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding)) {
+                    sections.forEach { (title, list) ->
+                        if (title.isNotEmpty()) {
+                            item(key = "header-$title") { SectionHeader(title, list.sumOf { it.quantity }) }
+                        }
+                        items(list, key = { it.key }) { row(it) }
+                    }
                 }
             }
-        }
-        ViewMode.GALLERY -> LazyVerticalGrid(
-            columns = GridCells.Fixed(state.columns),
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 88.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(all, key = { it.key }) { CardTile(it, Modifier.fillMaxWidth(), onOpen) }
-        }
-        ViewMode.BINDER -> BinderView(all, onOpen, modifier)
-        ViewMode.SHELVES -> {
-            val groups = remember(items, pinned, state.grouping) {
-                listOfNotNull(pinned) + groupItems(items, state.grouping)
+            ViewMode.GALLERY -> LazyVerticalGrid(
+                columns = if (wide) GridCells.Adaptive(state.size.galleryMin) else GridCells.Fixed(state.size.phoneColumns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = bottomPadding),
+                horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
+            ) {
+                items(all, key = { it.key }) { CardTile(it, Modifier.fillMaxWidth(), onOpen) }
             }
-            LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                items(groups, key = { it.first }) { (title, list) ->
-                    Column {
-                        SectionHeader(title, list.sumOf { it.quantity })
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(list, key = { it.key }) { CardTile(it, Modifier.width(100.dp), onOpen) }
+            ViewMode.BINDER -> BinderView(all, onOpen, spread = wide, bottomPadding = if (bottomPadding > 40.dp) 72.dp else 8.dp)
+            ViewMode.SHELVES -> {
+                val groups = remember(items, pinned, state.grouping) {
+                    listOfNotNull(pinned) + groupItems(items, state.grouping)
+                }
+                val tile = if (wide) state.size.shelfWide else state.size.shelfPhone
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding)) {
+                    items(groups, key = { it.first }) { (title, list) ->
+                        Column {
+                            SectionHeader(title, list.sumOf { it.quantity })
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
+                            ) {
+                                items(list, key = { it.key }) { CardTile(it, Modifier.width(tile), onOpen) }
+                            }
                         }
                     }
                 }
@@ -284,7 +310,8 @@ fun CardTile(item: CardItem, modifier: Modifier, onOpen: (CardItem) -> Unit) {
             .then(warn)
             .clickable { onOpen(item) }
     ) {
-        val url = item.card.imageNormal ?: item.card.imageSmall
+        val hiRes = LocalHiResImages.current
+        val url = (if (hiRes) largeImage(item.card.imageNormal) else item.card.imageNormal) ?: item.card.imageSmall
         if (url == null) {
             Text(
                 item.card.name,
@@ -299,6 +326,7 @@ fun CardTile(item: CardItem, modifier: Modifier, onOpen: (CardItem) -> Unit) {
                 model = url,
                 contentDescription = item.card.name,
                 contentScale = ContentScale.Crop,
+                filterQuality = if (hiRes) FilterQuality.High else FilterQuality.Low,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -343,55 +371,74 @@ fun CardTile(item: CardItem, modifier: Modifier, onOpen: (CardItem) -> Unit) {
 }
 
 @Composable
-private fun BinderView(items: List<CardItem>, onOpen: (CardItem) -> Unit, modifier: Modifier) {
-    val pages = (items.size + 8) / 9
-    val pager = rememberPagerState { pages }
+private fun BinderView(items: List<CardItem>, onOpen: (CardItem) -> Unit, spread: Boolean, bottomPadding: Dp) {
+    val perPage = 9
+    val pagesPerView = if (spread) 2 else 1
+    val totalPages = maxOf((items.size + perPage - 1) / perPage, 1)
+    val views = (totalPages + pagesPerView - 1) / pagesPerView
+    val pager = rememberPagerState { views }
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
-            .padding(bottom = 72.dp)
+            .padding(bottom = bottomPadding)
     ) {
         HorizontalPager(
             state = pager,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-        ) { page ->
+        ) { view ->
             BoxWithConstraints(
                 Modifier
                     .fillMaxSize()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val gap = 6.dp
-                val tile = minOf((maxWidth - gap * 2) / 3, ((maxHeight - gap * 2) / 3) * CARD_RATIO)
-                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                    for (r in 0 until 3) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            for (c in 0 until 3) {
-                                val i = page * 9 + r * 3 + c
-                                if (i < items.size) {
-                                    CardTile(items[i], Modifier.width(tile), onOpen)
-                                } else {
-                                    Box(
-                                        Modifier
-                                            .width(tile)
-                                            .aspectRatio(CARD_RATIO)
-                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
-                                    )
-                                }
-                            }
+                val gap = if (spread) 10.dp else 6.dp
+                val spine = if (spread) 28.dp else 0.dp
+                val pageWidth = (maxWidth - spine * (pagesPerView - 1)) / pagesPerView
+                val tile = minOf((pageWidth - gap * 2) / 3, ((maxHeight - gap * 2) / 3) * CARD_RATIO)
+                Row(horizontalArrangement = Arrangement.spacedBy(spine), verticalAlignment = Alignment.CenterVertically) {
+                    for (p in 0 until pagesPerView) {
+                        val page = view * pagesPerView + p
+                        if (page < totalPages) {
+                            BinderPage(items, page, tile, gap, onOpen)
                         }
                     }
                 }
             }
         }
+        val first = pager.currentPage * pagesPerView + 1
+        val last = minOf(first + pagesPerView - 1, totalPages)
         Text(
-            "Page ${pager.currentPage + 1} of $pages",
+            if (first == last) "Page $first of $totalPages" else "Pages $first–$last of $totalPages",
             Modifier
                 .align(Alignment.CenterHorizontally)
                 .padding(top = 4.dp),
             style = MaterialTheme.typography.labelLarge,
         )
+    }
+}
+
+@Composable
+private fun BinderPage(items: List<CardItem>, page: Int, tile: Dp, gap: Dp, onOpen: (CardItem) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        for (r in 0 until 3) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (c in 0 until 3) {
+                    val i = page * 9 + r * 3 + c
+                    if (i < items.size) {
+                        CardTile(items[i], Modifier.width(tile), onOpen)
+                    } else {
+                        Box(
+                            Modifier
+                                .width(tile)
+                                .aspectRatio(CARD_RATIO)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                        )
+                    }
+                }
+            }
+        }
     }
 }

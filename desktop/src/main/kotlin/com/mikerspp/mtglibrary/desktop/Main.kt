@@ -27,6 +27,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.mikerspp.mtglibrary.data.USER_AGENT
+import com.mikerspp.mtglibrary.ui.LocalHiResImages
 import com.mikerspp.mtglibrary.desktop.ui.DecksPage
 import com.mikerspp.mtglibrary.desktop.ui.LibraryPage
 import com.mikerspp.mtglibrary.desktop.ui.SyncPage
@@ -127,7 +129,9 @@ fun AppTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
     } else {
         base
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(LocalHiResImages provides true, content = content)
+    }
 }
 
 private enum class Page { LIBRARY, DECKS, SYNC }

@@ -36,6 +36,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -124,7 +125,13 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
                         IconButton(
                             onClick = { scope.launch { snackbar.showSnackbar(syncClient.sync(manual = true)) } },
                             enabled = !syncClient.syncing,
-                        ) { Icon(Icons.Default.Sync, "Sync with PC") }
+                        ) {
+                            Icon(
+                                Icons.Default.Sync,
+                                "Sync with PC",
+                                tint = if (syncClient.live) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        }
                     }
                     ViewMenu(view)
                     Box {

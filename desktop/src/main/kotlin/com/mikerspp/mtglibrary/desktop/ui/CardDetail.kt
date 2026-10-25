@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,7 @@ import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.ui.largeImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -112,8 +114,9 @@ fun CardDetail(
         val ownedAll = repo.ownedCopies(card.oracleId)
 
         AsyncImage(
-            model = card.imageNormal,
+            model = largeImage(card.imageNormal),
             contentDescription = card.name,
+            filterQuality = FilterQuality.High,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(CARD_RATIO)

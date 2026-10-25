@@ -12,7 +12,11 @@ import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.SYNC_PORT
 import com.mikerspp.mtglibrary.data.SYNC_SERVICE
 import com.mikerspp.mtglibrary.data.SyncCodec
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -36,15 +40,23 @@ data class FoundPc(val name: String, val host: String, val port: Int, val id: St
 
 data class PairedPc(val id: String, val name: String, val host: String, val port: Int, val token: String)
 
+private data class Reply(val status: Int, val body: String, val seq: Long?)
+
 class SyncClient(private val context: Context, private val repo: Repository) {
     private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
     private val lock = Mutex()
+    private val kick = Channel<Unit>(Channel.CONFLATED)
+    private var liveJob: Job? = null
+    private var lastPush = prefs.getLong("lastPush", -1L)
+    private var serverSeq = prefs.getLong("serverSeq", 0L)
 
     var paired by mutableStateOf(loadPaired())
         private set
     var lastSync by mutableStateOf(prefs.getLong("lastSync", 0L))
         private set
     var syncing by mutableStateOf(false)
+        private set
+    var live by mutableStateOf(false)
         private set
     var lastMessage by mutableStateOf<String?>(null)
         private set
@@ -63,69 +75,138 @@ class SyncClient(private val context: Context, private val repo: Repository) {
         )
     }
 
-    private fun savePaired(pc: PairedPc?) {
+    private fun savePaired(pc: PairedPc?, reset: Boolean = false) {
         prefs.edit().apply {
             if (pc == null) {
-                listOf("token", "pcId", "pcName", "host", "port", "lastSync").forEach { remove(it) }
+                listOf("token", "pcId", "pcName", "host", "port", "lastSync", "lastPush", "serverSeq").forEach { remove(it) }
             } else {
                 putString("token", pc.token)
                 putString("pcId", pc.id)
                 putString("pcName", pc.name)
                 putString("host", pc.host)
                 putInt("port", pc.port)
+                if (reset) {
+                    putLong("lastPush", -1L)
+                    putLong("serverSeq", 0L)
+                }
             }
         }.apply()
+        if (pc == null || reset) {
+            lastPush = -1L
+            serverSeq = 0L
+        }
         paired = pc
         if (pc == null) lastSync = 0L
     }
 
-    fun unpair() = savePaired(null)
+    fun unpair() {
+        stopLive()
+        savePaired(null)
+    }
 
     suspend fun pair(host: String, port: Int, code: String): String? = withContext(Dispatchers.IO) {
         try {
             val body = JSONObject().put("code", code.trim()).put("device", Build.MODEL).toString()
-            val (status, text) = http("http://$host:$port/pair", body, null, 8_000)
-            when (status) {
+            val r = http("http://$host:$port/pair", body, null, 8_000)
+            when (r.status) {
                 200 -> {
-                    val o = JSONObject(text)
-                    savePaired(PairedPc(o.getString("id"), o.optString("name", "PC"), host, port, o.getString("token")))
+                    val o = JSONObject(r.body)
+                    savePaired(PairedPc(o.getString("id"), o.optString("name", "PC"), host, port, o.getString("token")), reset = true)
                     null
                 }
                 403 -> "Wrong code. Check the code on the PC."
-                else -> "PC answered $status."
+                else -> "PC answered ${r.status}."
             }
         } catch (e: IOException) {
             "Can't reach $host:$port. Same Wi-Fi? Firewall allowed?"
         }
     }
 
-    suspend fun sync(manual: Boolean): String {
-        if (lock.isLocked) return "Sync already running."
-        return lock.withLock { runSync(manual) }
+    fun startLive(scope: CoroutineScope) {
+        if (liveJob?.isActive == true || paired == null) return
+        liveJob = scope.launch {
+            launch { repo.changes.collect { kick.trySend(Unit) } }
+            launch {
+                for (signal in kick) {
+                    delay(1_500)
+                    kick.tryReceive()
+                    if (paired != null) sync(manual = false)
+                }
+            }
+            kick.trySend(Unit)
+            var failures = 0
+            while (isActive) {
+                val pc = paired ?: break
+                val seq = poll(pc)
+                if (seq == null) {
+                    live = false
+                    failures++
+                    if (failures % 3 == 0) runCatching { reach(pc) }
+                    delay(minOf(2_000L * failures, 30_000L))
+                    continue
+                }
+                if (failures > 0 || !live) kick.trySend(Unit)
+                failures = 0
+                live = true
+                if (seq > serverSeq) kick.trySend(Unit)
+            }
+            live = false
+        }
     }
+
+    fun stopLive() {
+        liveJob?.cancel()
+        liveJob = null
+        live = false
+    }
+
+    private suspend fun poll(pc: PairedPc): Long? = withContext(Dispatchers.IO) {
+        try {
+            val r = http("http://${pc.host}:${pc.port}/events?since=$serverSeq", null, pc.token, 35_000)
+            when (r.status) {
+                200 -> JSONObject(r.body).optLong("seq")
+                401 -> {
+                    savePaired(null)
+                    null
+                }
+                else -> null
+            }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    suspend fun sync(manual: Boolean): String = lock.withLock { runSync(manual) }
 
     private suspend fun runSync(manual: Boolean): String {
         val pc = paired ?: return "Not paired."
-        if (!manual && System.currentTimeMillis() - lastSync < 30_000) return "Synced recently."
         syncing = true
         return try {
-            val target = reach(pc) ?: return finish("PC not found. Is the PC app open on the same Wi-Fi?")
-            val payload = SyncCodec.encode(repo.snapshot())
-            val (status, text) = withContext(Dispatchers.IO) {
-                http("http://${target.host}:${target.port}/sync", payload, target.token, 60_000)
+            val target = if (manual || !live) reach(pc) else pc
+            if (target == null) return finish("PC not found. Is the PC app open on the same Wi-Fi?")
+            val pushStart = System.currentTimeMillis()
+            val payload = SyncCodec.encode(repo.snapshotSince(lastPush))
+            val r = withContext(Dispatchers.IO) {
+                http("http://${target.host}:${target.port}/sync?since=$serverSeq", payload, target.token, 60_000)
             }
-            when (status) {
+            when (r.status) {
                 200 -> {
-                    repo.applySync(SyncCodec.decode(text))
+                    val changed = repo.applyDelta(SyncCodec.decode(r.body))
+                    lastPush = pushStart
+                    serverSeq = r.seq ?: serverSeq
                     lastSync = System.currentTimeMillis()
-                    prefs.edit().putLong("lastSync", lastSync).apply()
-                    finish("Synced with ${target.name}.")
+                    prefs.edit()
+                        .putLong("lastSync", lastSync)
+                        .putLong("lastPush", lastPush)
+                        .putLong("serverSeq", serverSeq)
+                        .apply()
+                    finish(if (changed > 0) "Synced with ${target.name}. $changed updates from PC." else "Synced with ${target.name}.")
                 }
                 401 -> {
                     savePaired(null)
                     finish("PC forgot this phone. Pair again.")
                 }
-                else -> finish("Sync failed (PC answered $status).")
+                else -> finish("Sync failed (PC answered ${r.status}).")
             }
         } catch (e: Exception) {
             finish("Sync failed: ${e.message ?: "network error"}")
@@ -151,14 +232,14 @@ class SyncClient(private val context: Context, private val repo: Repository) {
 
     suspend fun ping(host: String, port: Int): String? = withContext(Dispatchers.IO) {
         try {
-            val (status, text) = http("http://$host:$port/ping", null, null, 2_500)
-            if (status == 200) JSONObject(text).optString("id") else null
+            val r = http("http://$host:$port/ping", null, null, 2_500)
+            if (r.status == 200) JSONObject(r.body).optString("id") else null
         } catch (e: IOException) {
             null
         }
     }
 
-    private fun http(url: String, body: String?, token: String?, timeout: Int): Pair<Int, String> {
+    private fun http(url: String, body: String?, token: String?, timeout: Int): Reply {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = minOf(timeout, 5_000)
@@ -173,7 +254,8 @@ class SyncClient(private val context: Context, private val repo: Repository) {
             }
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            return status to (stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "")
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            return Reply(status, text, conn.getHeaderField("X-Seq")?.toLongOrNull())
         } finally {
             conn.disconnect()
         }

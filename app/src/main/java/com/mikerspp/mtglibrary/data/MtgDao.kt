@@ -110,6 +110,24 @@ interface MtgDao {
     @Query("DELETE FROM tombstones")
     suspend fun clearTombstones()
 
+    @Query("SELECT * FROM entries WHERE updatedAt > :since")
+    suspend fun entriesSince(since: Long): List<EntryEntity>
+
+    @Query("SELECT * FROM deck_cards WHERE updatedAt > :since")
+    suspend fun deckCardsSince(since: Long): List<DeckCardEntity>
+
+    @Query("SELECT * FROM tombstones WHERE deletedAt > :since")
+    suspend fun tombstonesSince(since: Long): List<TombstoneEntity>
+
+    @Query("SELECT * FROM tombstones WHERE kind = :kind AND itemKey = :key")
+    suspend fun tombstone(kind: String, key: String): TombstoneEntity?
+
+    @Query("SELECT * FROM cards WHERE id IN (:ids)")
+    suspend fun cardsByIds(ids: List<String>): List<CardEntity>
+
+    @Query("SELECT * FROM decks WHERE uid = :uid")
+    suspend fun deckByUid(uid: String): DeckEntity?
+
     @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
     fun deckCardFlow(deckId: Long, oracleId: String): Flow<DeckCardEntity?>
 

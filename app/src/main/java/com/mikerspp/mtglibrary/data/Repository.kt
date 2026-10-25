@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -13,12 +15,22 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     private fun now() = System.currentTimeMillis()
 
-    private suspend fun stone(kind: String, key: String) =
+    private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
+    val changes: SharedFlow<Unit> = _changes
+
+    private fun touched() {
+        _changes.tryEmit(Unit)
+    }
+
+    private suspend fun stone(kind: String, key: String) {
         dao.upsertTombstone(TombstoneEntity(kind, key, now()))
+        touched()
+    }
 
     private suspend fun putEntry(e: EntryEntity) {
         dao.upsertEntry(e.copy(updatedAt = now()))
         dao.clearTombstone(Kinds.ENTRY, e.cardId)
+        touched()
     }
 
     private suspend fun dropEntry(cardId: String) {
@@ -31,6 +43,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     private suspend fun putDeckCard(dc: DeckCardEntity) {
         dao.upsertDeckCard(dc.copy(updatedAt = now()))
         deckUid(dc.deckId)?.let { dao.clearTombstone(Kinds.DECK_CARD, deckCardKey(it, dc.oracleId)) }
+        touched()
     }
 
     private suspend fun dropDeckCard(deckId: Long, oracleId: String) {
@@ -150,8 +163,8 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         }
     }
 
-    suspend fun createDeck(name: String, commander: Boolean = false): Long =
-        dao.insertDeck(
+    suspend fun createDeck(name: String, commander: Boolean = false): Long {
+        val id = dao.insertDeck(
             DeckEntity(
                 name = name,
                 createdAt = now(),
@@ -159,9 +172,14 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 updatedAt = now(),
             )
         )
+        touched()
+        return id
+    }
 
-    suspend fun setCommanderFormat(id: Long, commander: Boolean) =
+    suspend fun setCommanderFormat(id: Long, commander: Boolean) {
         dao.setFormat(id, if (commander) FORMAT_COMMANDER else FORMAT_NORMAL, now())
+        touched()
+    }
 
     suspend fun setCommander(deckId: Long, oracleId: String, on: Boolean) = db.withTransaction {
         val d = dao.deck(deckId) ?: return@withTransaction
@@ -171,6 +189,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 d.commander1 == null -> dao.setCommanders(deckId, oracleId, d.commander2, now())
                 else -> dao.setCommanders(deckId, d.commander1, oracleId, now())
             }
+            touched()
         } else {
             dropCommander(d, oracleId)
         }
@@ -180,10 +199,15 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         when (oracleId) {
             d.commander1 -> dao.setCommanders(d.id, d.commander2, null, now())
             d.commander2 -> dao.setCommanders(d.id, d.commander1, null, now())
+            else -> return
         }
+        touched()
     }
 
-    suspend fun renameDeck(id: Long, name: String) = dao.renameDeck(id, name, now())
+    suspend fun renameDeck(id: Long, name: String) {
+        dao.renameDeck(id, name, now())
+        touched()
+    }
 
     suspend fun deleteDeck(id: Long) = db.withTransaction {
         val uid = deckUid(id)
@@ -360,5 +384,121 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
         dao.clearTombstones()
         merged.tombstones.forEach { dao.upsertTombstone(TombstoneEntity(it.kind, it.key, it.deletedAt)) }
+    }
+
+    suspend fun snapshotSince(since: Long): SyncState {
+        val decks = dao.allDecks()
+        val uidById = decks.associate { it.id to it.uid }
+        val entries = dao.entriesSince(since)
+        val deckCards = dao.deckCardsSince(since).mapNotNull { dc ->
+            uidById[dc.deckId]?.let { SyncDeckCard(it, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt) }
+        }
+        val referenced = deckCards.map { it.deckUid }.toSet()
+        val ids = (entries.map { it.cardId } + deckCards.map { it.cardId }).distinct()
+        return SyncState(
+            cards = ids.chunked(500).flatMap { dao.cardsByIds(it) },
+            entries = entries.map {
+                SyncEntry(it.cardId, it.quantity, it.foilQuantity, it.printingChosen, it.addedAt, it.updatedAt)
+            },
+            decks = decks.filter { it.updatedAt > since || it.uid in referenced }.map {
+                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt)
+            },
+            deckCards = deckCards,
+            tombstones = dao.tombstonesSince(since).map { Tombstone(it.kind, it.itemKey, it.deletedAt) },
+        )
+    }
+
+    private suspend fun stoneTime(kind: String, key: String) = dao.tombstone(kind, key)?.deletedAt ?: -1L
+
+    suspend fun applyDelta(remote: SyncState): Int = db.withTransaction {
+        var changed = 0
+        if (remote.cards.isNotEmpty()) {
+            val local = remote.cards.map { it.id }.chunked(500).flatMap { dao.cardsByIds(it) }.associateBy { it.id }
+            val newer = remote.cards.filter { c -> local[c.id]?.let { c.updatedAt > it.updatedAt } ?: true }
+            if (newer.isNotEmpty()) dao.upsertCards(newer)
+        }
+        remote.decks.forEach { d ->
+            val local = dao.deckByUid(d.uid)
+            if (d.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.DECK, d.uid))) {
+                if (local == null) {
+                    dao.insertDeck(
+                        DeckEntity(
+                            name = d.name,
+                            createdAt = d.createdAt,
+                            format = d.format,
+                            commander1 = d.commander1,
+                            commander2 = d.commander2,
+                            uid = d.uid,
+                            updatedAt = d.updatedAt,
+                        )
+                    )
+                } else {
+                    dao.upsertDeck(
+                        local.copy(
+                            name = d.name,
+                            createdAt = d.createdAt,
+                            format = d.format,
+                            commander1 = d.commander1,
+                            commander2 = d.commander2,
+                            updatedAt = d.updatedAt,
+                        )
+                    )
+                }
+                dao.clearTombstone(Kinds.DECK, d.uid)
+                changed++
+            }
+        }
+        remote.entries.forEach { e ->
+            val local = dao.entry(e.cardId)
+            if (e.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.ENTRY, e.cardId))) {
+                dao.upsertEntry(EntryEntity(e.cardId, e.quantity, e.printingChosen, e.addedAt, e.foilQuantity, e.updatedAt))
+                dao.clearTombstone(Kinds.ENTRY, e.cardId)
+                changed++
+            }
+        }
+        remote.deckCards.forEach { dc ->
+            val deck = dao.deckByUid(dc.deckUid) ?: return@forEach
+            val local = dao.deckCard(deck.id, dc.oracleId)
+            if (dc.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.DECK_CARD, dc.key))) {
+                dao.upsertDeckCard(DeckCardEntity(deck.id, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt))
+                dao.clearTombstone(Kinds.DECK_CARD, dc.key)
+                changed++
+            }
+        }
+        remote.tombstones.forEach { t ->
+            if (t.deletedAt <= stoneTime(t.kind, t.key)) return@forEach
+            when (t.kind) {
+                Kinds.ENTRY -> {
+                    val local = dao.entry(t.key)
+                    if (local != null && t.deletedAt < local.updatedAt) return@forEach
+                    if (local != null) {
+                        dao.deleteEntry(t.key)
+                        changed++
+                    }
+                }
+                Kinds.DECK -> {
+                    val local = dao.deckByUid(t.key)
+                    if (local != null && t.deletedAt < local.updatedAt) return@forEach
+                    if (local != null) {
+                        dao.clearDeck(local.id)
+                        dao.deleteDeck(local.id)
+                        changed++
+                    }
+                }
+                Kinds.DECK_CARD -> {
+                    val deck = dao.deckByUid(t.key.substringBefore("|"))
+                    val oracle = t.key.substringAfter("|")
+                    val local = deck?.let { dao.deckCard(it.id, oracle) }
+                    if (local != null && t.deletedAt < local.updatedAt) return@forEach
+                    if (deck != null && local != null) {
+                        dao.deleteDeckCard(deck.id, oracle)
+                        changed++
+                    }
+                }
+                else -> return@forEach
+            }
+            dao.upsertTombstone(TombstoneEntity(t.kind, t.key, t.deletedAt))
+        }
+        changed
     }
 }

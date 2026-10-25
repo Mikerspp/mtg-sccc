@@ -226,6 +226,7 @@ fun LibraryPage(repo: DesktopRepository) {
                 state = view,
                 onOpen = { selected = it.card.id },
                 emptyText = if (owned.isEmpty()) "No cards yet. Scan on the phone and sync, or use Add card." else "No cards match.",
+                bottomPadding = 16.dp,
             ) { item ->
                 CardRow(item.card, item.quantity, item.foil, onClick = { selected = item.card.id })
             }

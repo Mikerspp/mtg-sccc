@@ -206,6 +206,7 @@ private fun androidx.compose.foundation.layout.RowScope.DeckDetail(repo: Desktop
             pinned = pinned,
             listSections = true,
             emptyText = "Empty deck. Click Add card, or scan on the phone into this deck.",
+            bottomPadding = 16.dp,
         ) { cardItem ->
             val line = byKey[cardItem.key]
             if (line != null) {

@@ -106,8 +106,11 @@ private fun AppNav() {
             val client = context.syncClient
             if (client.paired != null) {
                 when (event) {
-                    Lifecycle.Event.ON_START -> context.appScope.launch { client.sync(manual = false) }
-                    Lifecycle.Event.ON_STOP -> context.appScope.launch { client.sync(manual = true) }
+                    Lifecycle.Event.ON_START -> client.startLive(context.appScope)
+                    Lifecycle.Event.ON_STOP -> {
+                        client.stopLive()
+                        context.appScope.launch { client.sync(manual = false) }
+                    }
                     else -> Unit
                 }
             }

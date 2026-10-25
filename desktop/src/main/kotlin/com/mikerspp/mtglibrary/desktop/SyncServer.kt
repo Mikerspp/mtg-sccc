@@ -2,6 +2,7 @@ package com.mikerspp.mtglibrary.desktop
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mikerspp.mtglibrary.data.SYNC_PORT
@@ -9,6 +10,7 @@ import com.mikerspp.mtglibrary.data.SYNC_SERVICE
 import com.mikerspp.mtglibrary.data.SyncCodec
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -37,6 +39,7 @@ class SyncServer(private val repo: DesktopRepository, private val settings: Sett
     var addresses by mutableStateOf<List<String>>(emptyList())
         private set
     val events = mutableStateListOf<String>()
+    val lastSeen = mutableStateMapOf<String, Long>()
 
     private fun makeCode() = (100_000 + random.nextInt(900_000)).toString()
 
@@ -57,7 +60,8 @@ class SyncServer(private val repo: DesktopRepository, private val settings: Sett
             http.createContext("/ping") { ex -> respond(ex) { 200 to info().toString() } }
             http.createContext("/pair") { ex -> respond(ex) { pair(ex) } }
             http.createContext("/sync") { ex -> respond(ex) { sync(ex) } }
-            http.executor = Executors.newFixedThreadPool(4)
+            http.createContext("/events") { ex -> respond(ex) { events(ex) } }
+            http.executor = Executors.newFixedThreadPool(12)
             http.start()
             server = http
             running = true
@@ -92,6 +96,7 @@ class SyncServer(private val repo: DesktopRepository, private val settings: Sett
                 500 to JSONObject().put("error", e.message ?: "error").toString()
             }
             val bytes = body.toByteArray(Charsets.UTF_8)
+            if (!ex.responseHeaders.containsKey("X-Seq")) ex.responseHeaders.add("X-Seq", repo.currentSeq.toString())
             ex.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
             ex.sendResponseHeaders(status, bytes.size.toLong())
             ex.responseBody.use { it.write(bytes) }
@@ -120,15 +125,38 @@ class SyncServer(private val repo: DesktopRepository, private val settings: Sett
         return 200 to info().put("token", token).toString()
     }
 
+    private fun device(ex: HttpExchange): PairedDevice? {
+        val token = ex.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer ")?.trim()
+        return token?.let { settings.devices[it] }
+    }
+
+    private fun query(ex: HttpExchange): Map<String, String> =
+        ex.requestURI.rawQuery.orEmpty().split("&").filter { "=" in it }.associate {
+            it.substringBefore("=") to it.substringAfter("=")
+        }
+
     private fun sync(ex: HttpExchange): Pair<Int, String> {
         if (ex.requestMethod != "POST") return 405 to "{}"
-        val token = ex.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer ")?.trim()
-        val device = token?.let { settings.devices[it] } ?: return 401 to "{}"
+        val device = device(ex) ?: return 401 to "{}"
+        val since = query(ex)["since"]?.toLongOrNull()
         val remote = SyncCodec.decode(body(ex))
-        val merged = repo.mergeRemote(remote)
+        val (reply, seq) = repo.mergeIncoming(remote, since)
+        ex.responseHeaders.set("X-Seq", seq.toString())
+        lastSeen[device.token] = System.currentTimeMillis()
         settings.touch(device.token)
-        log("Synced with ${device.name} · ${merged.entries.size} cards, ${merged.decks.size} decks")
-        return 200 to SyncCodec.encode(merged)
+        val sent = remote.entries.size + remote.decks.size + remote.deckCards.size + remote.tombstones.size
+        val got = reply.entries.size + reply.decks.size + reply.deckCards.size + reply.tombstones.size
+        if (since == null || sent > 0) log("${device.name}: sent $sent changes, received $got")
+        return 200 to SyncCodec.encode(reply)
+    }
+
+    private fun events(ex: HttpExchange): Pair<Int, String> {
+        val device = device(ex) ?: return 401 to "{}"
+        val since = query(ex)["since"]?.toLongOrNull() ?: 0L
+        lastSeen[device.token] = System.currentTimeMillis()
+        val seq = runBlocking { repo.awaitChange(since, 25_000) }
+        lastSeen[device.token] = System.currentTimeMillis()
+        return 200 to JSONObject().put("seq", seq).toString()
     }
 
     private fun lanAddresses(): List<InetAddress> {

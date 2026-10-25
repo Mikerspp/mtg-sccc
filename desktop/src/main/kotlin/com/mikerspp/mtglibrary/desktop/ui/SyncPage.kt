@@ -20,6 +20,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -37,6 +43,13 @@ private fun formatTime(t: Long) =
 
 @Composable
 fun SyncPage(server: SyncServer, settings: Settings) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            now = System.currentTimeMillis()
+        }
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -97,9 +110,16 @@ fun SyncPage(server: SyncServer, settings: Settings) {
             Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         settings.devices.values.sortedByDescending { it.pairedAt }.forEach { d ->
+            val connected = now - (server.lastSeen[d.token] ?: 0L) < 40_000
             ListItem(
-                leadingContent = { Icon(Icons.Default.PhoneAndroid, null) },
-                headlineContent = { Text(d.name) },
+                leadingContent = {
+                    Icon(
+                        Icons.Default.PhoneAndroid,
+                        null,
+                        tint = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                headlineContent = { Text(if (connected) "${d.name} · live now" else d.name) },
                 supportingContent = { Text("Paired ${formatTime(d.pairedAt)} · Last sync ${formatTime(d.lastSync)}") },
                 trailingContent = {
                     TextButton(

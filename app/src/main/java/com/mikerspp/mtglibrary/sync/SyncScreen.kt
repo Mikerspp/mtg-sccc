@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.data.SYNC_PORT
+import com.mikerspp.mtglibrary.appScope
 import com.mikerspp.mtglibrary.syncClient
 import kotlinx.coroutines.launch
 
@@ -52,7 +53,9 @@ private data class PairTarget(val host: String, val port: Int, val name: String?
 
 @Composable
 fun SyncScreen(onBack: () -> Unit) {
-    val client = LocalContext.current.syncClient
+    val context = LocalContext.current
+    val client = context.syncClient
+    val appScope = context.appScope
     val scope = rememberCoroutineScope()
     val found by remember { client.discover() }.collectAsStateWithLifecycle(emptyList())
     var target by remember { mutableStateOf<PairTarget?>(null) }
@@ -85,6 +88,11 @@ fun SyncScreen(onBack: () -> Unit) {
                             Text(pc.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp))
                         }
                         Text("${pc.host}:${pc.port}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (client.live) "Live: connected" else "Live: waiting for PC…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (client.live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text("Last sync: ${client.lastSyncText}", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -96,7 +104,7 @@ fun SyncScreen(onBack: () -> Unit) {
                 if (client.syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 (message ?: client.lastMessage)?.let { Text(it) }
                 Text(
-                    "Syncs on its own when you open or leave the app, if the PC is reachable.",
+                    "While the app is open, changes sync both ways within seconds. If the PC is off, they wait and send when it's back.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -141,6 +149,7 @@ fun SyncScreen(onBack: () -> Unit) {
                     if (error == null) {
                         target = null
                         message = client.sync(manual = true)
+                        client.startLive(appScope)
                     } else {
                         setError(error)
                     }

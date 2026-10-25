@@ -23,12 +23,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -52,6 +54,7 @@ fun combineIdentity(vararg parts: String?): String =
 class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private val api = Scryfall()
     private val file = File(dir, "library.json")
+    private val seqFile = File(dir, "sync-seq.json")
     private var saveJob: Job? = null
 
     val lib = MutableStateFlow(load())
@@ -75,7 +78,12 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private fun now() = System.currentTimeMillis()
 
     private fun load(): Lib = try {
-        if (file.exists()) SyncCodec.decode(file.readText(Charsets.UTF_8)).toLib() else Lib()
+        if (file.exists()) {
+            SyncCodec.decode(file.readText(Charsets.UTF_8))
+                .toLib(if (seqFile.exists()) seqFile.readText(Charsets.UTF_8) else null)
+        } else {
+            Lib()
+        }
     } catch (e: Exception) {
         file.copyTo(File(file.parentFile, "library.broken-${now()}.json"), overwrite = true)
         Lib()
@@ -91,7 +99,9 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     @Synchronized
     private fun save() {
-        writeAtomically(file, SyncCodec.encode(lib.value.toState()))
+        val snapshot = lib.value
+        writeAtomically(file, SyncCodec.encode(snapshot.toState()))
+        writeAtomically(seqFile, snapshot.seqJson())
     }
 
     fun flush() {
@@ -168,7 +178,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
             val foils = maxOf((e?.foilQuantity ?: 0) + if (foil) n else 0, 0)
             result = normal + foils
             if (result == 0) {
-                l.dropEntry(cardId, t)
+                if (e != null) l.dropEntry(cardId, t) else l
             } else {
                 l.putEntry(SyncEntry(cardId, normal, foils, (e?.printingChosen ?: false) || chosen, e?.addedAt ?: t, t))
             }
@@ -184,7 +194,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     fun removeEntry(cardId: String) {
         val t = now()
-        mutate { it.dropEntry(cardId, t) }
+        mutate { if (cardId in it.entries) it.dropEntry(cardId, t) else it }
     }
 
     fun changePrinting(fromId: String, to: CardEntity) {
@@ -294,7 +304,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         mutate { l0 ->
             val l = if (card != null) l0.putCard(card) else l0
             if (q <= 0) {
-                val dropped = l.dropDeckCard(key, t)
+                val dropped = if (key in l.deckCards) l.dropDeckCard(key, t) else l
                 val deck = dropped.decks[uid]
                 if (deck != null && (deck.commander1 == oracleId || deck.commander2 == oracleId)) {
                     dropped.putDeck(dropCommander(deck, oracleId).copy(updatedAt = t))
@@ -307,16 +317,17 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         }
     }
 
-    fun mergeRemote(remote: SyncState): SyncState {
-        var merged = SyncState()
-        lib.update { l ->
-            val m = mergeStates(l.toState(), remote)
-            merged = m
-            m.toLib()
-        }
+    fun mergeIncoming(remote: SyncState, since: Long?): Pair<SyncState, Long> {
+        lib.update { it.mergeDelta(remote) }
         scheduleSave()
-        return merged
+        val l = lib.value
+        return (if (since == null) l.toState() else l.deltaSince(since)) to l.maxSeq
     }
+
+    val currentSeq: Long get() = lib.value.maxSeq
+
+    suspend fun awaitChange(since: Long, timeoutMs: Long): Long =
+        withTimeoutOrNull(timeoutMs) { lib.map { it.maxSeq }.first { it > since } } ?: lib.value.maxSeq
 
     fun exportCsv(target: File): Int {
         val list = owned.value.sortedBy { it.card.name.lowercase() }

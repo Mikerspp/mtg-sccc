@@ -38,12 +38,16 @@ fun writeAtomically(file: File, text: String) {
 
 fun stoneKey(kind: String, key: String) = "$kind|$key"
 
+private const val CARD = "card"
+
 data class Lib(
     val cards: Map<String, CardEntity> = emptyMap(),
     val entries: Map<String, SyncEntry> = emptyMap(),
     val decks: Map<String, SyncDeck> = emptyMap(),
     val deckCards: Map<String, SyncDeckCard> = emptyMap(),
     val tombstones: Map<String, Tombstone> = emptyMap(),
+    val seq: Map<String, Long> = emptyMap(),
+    val maxSeq: Long = 0,
 ) {
     fun toState() = SyncState(
         cards.values.toList(),
@@ -53,49 +57,142 @@ data class Lib(
         tombstones.values.toList(),
     )
 
-    fun putCard(card: CardEntity) = copy(cards = cards + (card.id to card))
+    private fun bump(keys: List<String>): Lib {
+        if (keys.isEmpty()) return this
+        var n = maxSeq
+        val next = HashMap(seq)
+        keys.forEach { next[it] = ++n }
+        return copy(seq = next, maxSeq = n)
+    }
 
-    fun putCards(list: List<CardEntity>) = copy(cards = cards + list.associateBy { it.id })
+    private fun bump(key: String) = bump(listOf(key))
 
-    fun putEntry(e: SyncEntry) = copy(
-        entries = entries + (e.cardId to e),
-        tombstones = tombstones - stoneKey(Kinds.ENTRY, e.cardId),
-    )
+    fun putCard(card: CardEntity) = copy(cards = cards + (card.id to card)).bump(stoneKey(CARD, card.id))
 
-    fun dropEntry(cardId: String, now: Long) = if (cardId !in entries) this else copy(
-        entries = entries - cardId,
-        tombstones = tombstones + (stoneKey(Kinds.ENTRY, cardId) to Tombstone(Kinds.ENTRY, cardId, now)),
-    )
+    fun putCards(list: List<CardEntity>) =
+        copy(cards = cards + list.associateBy { it.id }).bump(list.map { stoneKey(CARD, it.id) })
 
-    fun putDeck(d: SyncDeck) = copy(
-        decks = decks + (d.uid to d),
-        tombstones = tombstones - stoneKey(Kinds.DECK, d.uid),
-    )
+    fun putEntry(e: SyncEntry): Lib {
+        val key = stoneKey(Kinds.ENTRY, e.cardId)
+        return copy(entries = entries + (e.cardId to e), tombstones = tombstones - key).bump(key)
+    }
 
-    fun dropDeck(uid: String, now: Long) = copy(
-        decks = decks - uid,
-        deckCards = deckCards.filterValues { it.deckUid != uid },
-        tombstones = tombstones + (stoneKey(Kinds.DECK, uid) to Tombstone(Kinds.DECK, uid, now)),
-    )
+    fun dropEntry(cardId: String, at: Long): Lib {
+        val key = stoneKey(Kinds.ENTRY, cardId)
+        return copy(
+            entries = entries - cardId,
+            tombstones = tombstones + (key to Tombstone(Kinds.ENTRY, cardId, at)),
+        ).bump(key)
+    }
 
-    fun putDeckCard(dc: SyncDeckCard) = copy(
-        deckCards = deckCards + (dc.key to dc),
-        tombstones = tombstones - stoneKey(Kinds.DECK_CARD, dc.key),
-    )
+    fun putDeck(d: SyncDeck): Lib {
+        val key = stoneKey(Kinds.DECK, d.uid)
+        return copy(decks = decks + (d.uid to d), tombstones = tombstones - key).bump(key)
+    }
 
-    fun dropDeckCard(key: String, now: Long) = if (key !in deckCards) this else copy(
-        deckCards = deckCards - key,
-        tombstones = tombstones + (stoneKey(Kinds.DECK_CARD, key) to Tombstone(Kinds.DECK_CARD, key, now)),
-    )
+    fun dropDeck(uid: String, at: Long): Lib {
+        val key = stoneKey(Kinds.DECK, uid)
+        return copy(
+            decks = decks - uid,
+            deckCards = deckCards.filterValues { it.deckUid != uid },
+            tombstones = tombstones + (key to Tombstone(Kinds.DECK, uid, at)),
+        ).bump(key)
+    }
+
+    fun putDeckCard(dc: SyncDeckCard): Lib {
+        val key = stoneKey(Kinds.DECK_CARD, dc.key)
+        return copy(deckCards = deckCards + (dc.key to dc), tombstones = tombstones - key).bump(key)
+    }
+
+    fun dropDeckCard(dcKey: String, at: Long): Lib {
+        val key = stoneKey(Kinds.DECK_CARD, dcKey)
+        return copy(
+            deckCards = deckCards - dcKey,
+            tombstones = tombstones + (key to Tombstone(Kinds.DECK_CARD, dcKey, at)),
+        ).bump(key)
+    }
+
+    private fun stoneTime(kind: String, key: String) = tombstones[stoneKey(kind, key)]?.deletedAt ?: -1L
+
+    fun mergeDelta(remote: SyncState): Lib {
+        var l = this
+        remote.cards.forEach { c ->
+            val cur = l.cards[c.id]
+            if (cur == null || c.updatedAt > cur.updatedAt) l = l.putCard(c)
+        }
+        remote.decks.forEach { d ->
+            val cur = maxOf(l.decks[d.uid]?.updatedAt ?: -1L, l.stoneTime(Kinds.DECK, d.uid))
+            if (d.updatedAt > cur) l = l.putDeck(d)
+        }
+        remote.entries.forEach { e ->
+            val cur = maxOf(l.entries[e.cardId]?.updatedAt ?: -1L, l.stoneTime(Kinds.ENTRY, e.cardId))
+            if (e.updatedAt > cur) l = l.putEntry(e)
+        }
+        remote.deckCards.forEach { dc ->
+            if (dc.deckUid !in l.decks) return@forEach
+            val cur = maxOf(l.deckCards[dc.key]?.updatedAt ?: -1L, l.stoneTime(Kinds.DECK_CARD, dc.key))
+            if (dc.updatedAt > cur) l = l.putDeckCard(dc)
+        }
+        remote.tombstones.forEach { t ->
+            if (t.deletedAt <= l.stoneTime(t.kind, t.key)) return@forEach
+            val live = when (t.kind) {
+                Kinds.ENTRY -> l.entries[t.key]?.updatedAt
+                Kinds.DECK -> l.decks[t.key]?.updatedAt
+                Kinds.DECK_CARD -> l.deckCards[t.key]?.updatedAt
+                else -> return@forEach
+            }
+            if (live == null || t.deletedAt >= live) {
+                l = when (t.kind) {
+                    Kinds.ENTRY -> l.dropEntry(t.key, t.deletedAt)
+                    Kinds.DECK -> l.dropDeck(t.key, t.deletedAt)
+                    else -> l.dropDeckCard(t.key, t.deletedAt)
+                }
+            }
+        }
+        return l
+    }
+
+    fun deltaSince(since: Long): SyncState {
+        fun fresh(key: String) = (seq[key] ?: 0L) > since
+        val es = entries.values.filter { fresh(stoneKey(Kinds.ENTRY, it.cardId)) }
+        val dcs = deckCards.values.filter { fresh(stoneKey(Kinds.DECK_CARD, it.key)) }
+        val ds = (decks.values.filter { fresh(stoneKey(Kinds.DECK, it.uid)) } + dcs.mapNotNull { decks[it.deckUid] })
+            .distinctBy { it.uid }
+        val stones = tombstones.values.filter { fresh(stoneKey(it.kind, it.key)) }
+        val ids = es.map { it.cardId } + dcs.map { it.cardId }
+        val cs = (cards.values.filter { fresh(stoneKey(CARD, it.id)) } + ids.mapNotNull { cards[it] }).distinctBy { it.id }
+        return SyncState(cs, es, ds, dcs, stones)
+    }
+
+    fun seqJson(): String = JSONObject()
+        .put("maxSeq", maxSeq)
+        .put("seq", JSONObject(seq))
+        .toString()
 }
 
-fun SyncState.toLib() = Lib(
-    cards = cards.associateBy { it.id },
-    entries = entries.associateBy { it.cardId },
-    decks = decks.associateBy { it.uid },
-    deckCards = deckCards.associateBy { it.key },
-    tombstones = tombstones.associateBy { stoneKey(it.kind, it.key) },
-)
+fun SyncState.toLib(seqText: String?): Lib {
+    val base = Lib(
+        cards = cards.associateBy { it.id },
+        entries = entries.associateBy { it.cardId },
+        decks = decks.associateBy { it.uid },
+        deckCards = deckCards.associateBy { it.key },
+        tombstones = tombstones.associateBy { stoneKey(it.kind, it.key) },
+    )
+    val parsed = seqText?.let { runCatching { JSONObject(it) }.getOrNull() }
+    if (parsed != null) {
+        val map = parsed.optJSONObject("seq") ?: JSONObject()
+        return base.copy(
+            seq = map.keySet().associateWith { map.optLong(it) },
+            maxSeq = parsed.optLong("maxSeq"),
+        )
+    }
+    val keys = base.cards.keys.map { stoneKey(CARD, it) } +
+        base.entries.keys.map { stoneKey(Kinds.ENTRY, it) } +
+        base.decks.keys.map { stoneKey(Kinds.DECK, it) } +
+        base.deckCards.keys.map { stoneKey(Kinds.DECK_CARD, it) } +
+        base.tombstones.keys
+    return base.copy(seq = keys.associateWith { 1L }, maxSeq = 1L)
+}
 
 enum class ThemeChoice(val label: String) {
     SYSTEM("System default"),
