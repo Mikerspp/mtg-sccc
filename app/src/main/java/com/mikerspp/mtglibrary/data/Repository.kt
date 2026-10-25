@@ -1,0 +1,159 @@
+package com.mikerspp.mtglibrary.data
+
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+class Repository(private val db: AppDatabase, private val api: Scryfall) {
+    private val dao = db.dao()
+
+    val owned: Flow<List<OwnedCard>> = dao.owned()
+
+    fun cardFlow(id: String) = dao.cardFlow(id)
+    fun entryFlow(id: String) = dao.entryFlow(id)
+    fun ownedCount(oracleId: String) = dao.ownedCount(oracleId)
+    fun decksWithCard(oracleId: String) = dao.decksWithCard(oracleId)
+    fun deckSummaries() = dao.deckSummaries()
+    fun deckFlow(id: Long) = dao.deckFlow(id)
+    fun deckLines(id: Long) = dao.deckLines(id)
+
+    suspend fun autocomplete(query: String) = api.autocomplete(query)
+    suspend fun prints(oracleId: String) = api.prints(oracleId)
+    suspend fun cacheCard(card: CardEntity) = dao.upsertCard(card)
+
+    suspend fun lookupByName(text: String): CardEntity? {
+        dao.ownedByName(text)?.let { return it }
+        val card = api.named(text) ?: return null
+        dao.ownedByOracle(card.oracleId)?.let { return it }
+        dao.upsertCard(card)
+        return card
+    }
+
+    suspend fun addByName(name: String): CardEntity? {
+        val card = lookupByName(name) ?: return null
+        add(card.id)
+        return card
+    }
+
+    suspend fun quantity(cardId: String) = dao.entry(cardId)?.quantity ?: 0
+
+    suspend fun add(cardId: String, n: Int = 1, chosen: Boolean = false): Int = db.withTransaction {
+        val e = dao.entry(cardId)
+        val q = (e?.quantity ?: 0) + n
+        if (q <= 0) {
+            dao.deleteEntry(cardId)
+        } else {
+            dao.upsertEntry(
+                EntryEntity(cardId, q, (e?.printingChosen ?: false) || chosen, e?.addedAt ?: System.currentTimeMillis())
+            )
+        }
+        maxOf(q, 0)
+    }
+
+    suspend fun setQuantity(cardId: String, q: Int) {
+        val current = quantity(cardId)
+        if (q != current) add(cardId, q - current)
+    }
+
+    suspend fun changePrinting(fromId: String, to: CardEntity) = db.withTransaction {
+        dao.upsertCard(to)
+        val from = dao.entry(fromId) ?: return@withTransaction
+        if (fromId == to.id) {
+            dao.upsertEntry(from.copy(printingChosen = true))
+            return@withTransaction
+        }
+        val existing = dao.entry(to.id)
+        dao.deleteEntry(fromId)
+        dao.upsertEntry(EntryEntity(to.id, from.quantity + (existing?.quantity ?: 0), true, from.addedAt))
+    }
+
+    suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
+        val ids = (dao.ownedIds() + dao.deckCardIds()).distinct()
+        ids.chunked(75).forEachIndexed { i, chunk ->
+            dao.upsertCards(api.collection(chunk.map { JSONObject().put("id", it) }))
+            progress(minOf((i + 1) * 75, ids.size), ids.size)
+        }
+    }
+
+    suspend fun createDeck(name: String): Long =
+        dao.insertDeck(DeckEntity(name = name, createdAt = System.currentTimeMillis()))
+
+    suspend fun renameDeck(id: Long, name: String) = dao.renameDeck(id, name)
+
+    suspend fun deleteDeck(id: Long) = db.withTransaction {
+        dao.clearDeck(id)
+        dao.deleteDeck(id)
+    }
+
+    suspend fun addToDeck(deckId: Long, card: CardEntity, n: Int = 1) = db.withTransaction {
+        val dc = dao.deckCard(deckId, card.oracleId)
+        dao.upsertDeckCard(DeckCardEntity(deckId, card.oracleId, dc?.cardId ?: card.id, (dc?.quantity ?: 0) + n))
+    }
+
+    suspend fun setDeckQuantity(deckId: Long, oracleId: String, cardId: String, q: Int) {
+        if (q <= 0) dao.deleteDeckCard(deckId, oracleId)
+        else dao.upsertDeckCard(DeckCardEntity(deckId, oracleId, cardId, q))
+    }
+
+    suspend fun exportCsv(resolver: ContentResolver, uri: Uri): Int {
+        val list = dao.ownedList().sortedBy { it.card.name.lowercase() }
+        withContext(Dispatchers.IO) {
+            val out = resolver.openOutputStream(uri) ?: error("Cannot write file")
+            out.bufferedWriter().use { w ->
+                w.write("name,set,collector_number,quantity,scryfall_id,price_eur\n")
+                list.forEach { o ->
+                    val c = o.card
+                    val fields = listOf(c.name, c.setCode, c.collectorNumber, o.quantity.toString(), c.id, c.priceEur?.toString() ?: "")
+                    w.write(fields.joinToString(",") { Csv.escape(it) })
+                    w.write("\n")
+                }
+            }
+        }
+        return list.size
+    }
+
+    suspend fun importCsv(resolver: ContentResolver, uri: Uri): Pair<Int, Int> {
+        val lines = withContext(Dispatchers.IO) {
+            resolver.openInputStream(uri)?.bufferedReader()?.use { it.readLines() } ?: error("Cannot read file")
+        }
+        val rows = parseImport(lines)
+        var ok = 0
+        var failed = 0
+        rows.chunked(75).forEach { chunk ->
+            val identifiers = chunk.map { r ->
+                when {
+                    r.id != null -> JSONObject().put("id", r.id)
+                    r.set != null && r.number != null -> JSONObject().put("set", r.set).put("collector_number", r.number)
+                    else -> JSONObject().put("name", r.name).also { o -> if (r.set != null) o.put("set", r.set) }
+                }
+            }
+            val cards = api.collection(identifiers)
+            dao.upsertCards(cards)
+            val byId = cards.associateBy { it.id }
+            val bySetNumber = cards.associateBy { "${it.setCode}|${it.collectorNumber}".lowercase() }
+            val byName = HashMap<String, CardEntity>()
+            cards.forEach {
+                byName[it.name.lowercase()] = it
+                byName[it.name.substringBefore(" // ").lowercase()] = it
+            }
+            for (r in chunk) {
+                val card = when {
+                    r.id != null -> byId[r.id]
+                    r.set != null && r.number != null -> bySetNumber["${r.set}|${r.number}".lowercase()]
+                    else -> byName[r.name.orEmpty().lowercase()]
+                }
+                if (card == null) {
+                    failed++
+                } else {
+                    add(card.id, r.quantity, chosen = r.id != null || r.number != null)
+                    ok++
+                }
+            }
+        }
+        return ok to failed
+    }
+}

@@ -1,0 +1,127 @@
+package com.mikerspp.mtglibrary.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class Scryfall {
+    private val base = "https://api.scryfall.com"
+    private val lock = Mutex()
+    private var last = 0L
+
+    private suspend fun call(url: String, body: String? = null): Pair<Int, String> = lock.withLock {
+        val wait = 100 - (System.currentTimeMillis() - last)
+        if (wait > 0) delay(wait)
+        try {
+            withContext(Dispatchers.IO) {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                try {
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 20_000
+                    conn.setRequestProperty("User-Agent", "MTGLibrary/1.0")
+                    conn.setRequestProperty("Accept", "application/json")
+                    if (body != null) {
+                        conn.requestMethod = "POST"
+                        conn.doOutput = true
+                        conn.setRequestProperty("Content-Type", "application/json")
+                        conn.outputStream.use { it.write(body.toByteArray()) }
+                    }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+                } finally {
+                    conn.disconnect()
+                }
+            }
+        } finally {
+            last = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun named(name: String): CardEntity? {
+        val (code, text) = call("$base/cards/named?fuzzy=" + enc(name))
+        return when (code) {
+            200 -> parseCard(JSONObject(text))
+            404 -> null
+            else -> throw IOException("Scryfall error $code")
+        }
+    }
+
+    suspend fun autocomplete(query: String): List<String> {
+        if (query.length < 2) return emptyList()
+        val (code, text) = call("$base/cards/autocomplete?q=" + enc(query))
+        if (code != 200) return emptyList()
+        return JSONObject(text).getJSONArray("data").strings()
+    }
+
+    suspend fun prints(oracleId: String): List<CardEntity> {
+        val out = ArrayList<CardEntity>()
+        var url: String? = "$base/cards/search?order=released&dir=desc&unique=prints&q=" + enc("oracleid:$oracleId game:paper")
+        var pages = 0
+        while (url != null && pages < 5) {
+            val (code, text) = call(url)
+            if (code == 404) break
+            if (code != 200) throw IOException("Scryfall error $code")
+            val page = JSONObject(text)
+            val data = page.getJSONArray("data")
+            for (i in 0 until data.length()) out.add(parseCard(data.getJSONObject(i)))
+            url = if (page.optBoolean("has_more")) page.str("next_page") else null
+            pages++
+        }
+        return out
+    }
+
+    suspend fun collection(identifiers: List<JSONObject>): List<CardEntity> {
+        val body = JSONObject().put("identifiers", JSONArray(identifiers)).toString()
+        val (code, text) = call("$base/cards/collection", body)
+        if (code != 200) throw IOException("Scryfall error $code")
+        val data = JSONObject(text).getJSONArray("data")
+        return (0 until data.length()).map { parseCard(data.getJSONObject(it)) }
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+}
+
+private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key)
+
+private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+fun parseCard(o: JSONObject): CardEntity {
+    val faces = o.optJSONArray("card_faces")
+    val front = faces?.optJSONObject(0)
+    val faceList = if (faces == null) emptyList() else (0 until faces.length()).map { faces.getJSONObject(it) }
+    val images = o.optJSONObject("image_uris") ?: front?.optJSONObject("image_uris")
+    val prices = o.optJSONObject("prices")
+    val colors = o.optJSONArray("colors")?.strings()
+        ?: faceList.flatMap { it.optJSONArray("colors")?.strings() ?: emptyList() }.distinct()
+    val mana = o.str("mana_cost")?.takeIf { it.isNotEmpty() }
+        ?: faceList.mapNotNull { it.str("mana_cost")?.takeIf { m -> m.isNotEmpty() } }.joinToString(" // ")
+    val id = o.getString("id")
+    return CardEntity(
+        id = id,
+        oracleId = o.str("oracle_id") ?: front?.str("oracle_id") ?: id,
+        name = o.optString("name"),
+        setCode = o.optString("set"),
+        setName = o.optString("set_name"),
+        collectorNumber = o.optString("collector_number"),
+        rarity = o.optString("rarity"),
+        manaCost = mana,
+        cmc = o.optDouble("cmc", 0.0).let { if (it.isNaN()) 0.0 else it },
+        typeLine = o.str("type_line") ?: front?.str("type_line") ?: "",
+        colors = colors.sortedBy { "WUBRG".indexOf(it) }.joinToString(""),
+        imageSmall = images?.str("small"),
+        imageNormal = images?.str("normal"),
+        priceEur = prices?.str("eur")?.toDoubleOrNull(),
+        priceEurFoil = prices?.str("eur_foil")?.toDoubleOrNull(),
+        releasedAt = o.optString("released_at"),
+        updatedAt = System.currentTimeMillis(),
+    )
+}

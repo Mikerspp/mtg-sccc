@@ -1,0 +1,106 @@
+package com.mikerspp.mtglibrary.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+private const val OWNED_FOR_ORACLE =
+    "(SELECT COALESCE(SUM(e.quantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId)"
+
+@Dao
+interface MtgDao {
+    @Upsert
+    suspend fun upsertCard(card: CardEntity)
+
+    @Upsert
+    suspend fun upsertCards(cards: List<CardEntity>)
+
+    @Query("SELECT * FROM cards WHERE id = :id")
+    fun cardFlow(id: String): Flow<CardEntity?>
+
+    @Query(
+        "SELECT cards.* FROM cards JOIN entries ON entries.cardId = cards.id " +
+            "WHERE cards.name = :name COLLATE NOCASE ORDER BY entries.quantity DESC LIMIT 1"
+    )
+    suspend fun ownedByName(name: String): CardEntity?
+
+    @Query(
+        "SELECT cards.* FROM cards JOIN entries ON entries.cardId = cards.id " +
+            "WHERE cards.oracleId = :oracleId ORDER BY entries.quantity DESC LIMIT 1"
+    )
+    suspend fun ownedByOracle(oracleId: String): CardEntity?
+
+    @Query("SELECT cards.*, entries.quantity, entries.printingChosen, entries.addedAt FROM entries JOIN cards ON cards.id = entries.cardId")
+    fun owned(): Flow<List<OwnedCard>>
+
+    @Query("SELECT cards.*, entries.quantity, entries.printingChosen, entries.addedAt FROM entries JOIN cards ON cards.id = entries.cardId")
+    suspend fun ownedList(): List<OwnedCard>
+
+    @Query("SELECT cardId FROM entries")
+    suspend fun ownedIds(): List<String>
+
+    @Query("SELECT * FROM entries WHERE cardId = :id")
+    suspend fun entry(id: String): EntryEntity?
+
+    @Query("SELECT * FROM entries WHERE cardId = :id")
+    fun entryFlow(id: String): Flow<EntryEntity?>
+
+    @Upsert
+    suspend fun upsertEntry(entry: EntryEntity)
+
+    @Query("DELETE FROM entries WHERE cardId = :id")
+    suspend fun deleteEntry(id: String)
+
+    @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = :oracleId")
+    fun ownedCount(oracleId: String): Flow<Int>
+
+    @Insert
+    suspend fun insertDeck(deck: DeckEntity): Long
+
+    @Query("UPDATE decks SET name = :name WHERE id = :id")
+    suspend fun renameDeck(id: Long, name: String)
+
+    @Query("DELETE FROM decks WHERE id = :id")
+    suspend fun deleteDeck(id: Long)
+
+    @Query("DELETE FROM deck_cards WHERE deckId = :id")
+    suspend fun clearDeck(id: Long)
+
+    @Query("SELECT * FROM decks WHERE id = :id")
+    fun deckFlow(id: Long): Flow<DeckEntity?>
+
+    @Query(
+        "SELECT d.id AS id, d.name AS name, " +
+            "COALESCE((SELECT SUM(dc.quantity) FROM deck_cards dc WHERE dc.deckId = d.id), 0) AS total, " +
+            "COALESCE((SELECT SUM(MAX(dc.quantity - $OWNED_FOR_ORACLE, 0)) FROM deck_cards dc WHERE dc.deckId = d.id), 0) AS missing " +
+            "FROM decks d ORDER BY d.name COLLATE NOCASE"
+    )
+    fun deckSummaries(): Flow<List<DeckSummary>>
+
+    @Query(
+        "SELECT cards.*, dc.quantity AS quantity, $OWNED_FOR_ORACLE AS owned " +
+            "FROM deck_cards dc JOIN cards ON cards.id = dc.cardId WHERE dc.deckId = :deckId " +
+            "ORDER BY cards.cmc, cards.name"
+    )
+    fun deckLines(deckId: Long): Flow<List<DeckLine>>
+
+    @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
+    suspend fun deckCard(deckId: Long, oracleId: String): DeckCardEntity?
+
+    @Upsert
+    suspend fun upsertDeckCard(card: DeckCardEntity)
+
+    @Query("DELETE FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
+    suspend fun deleteDeckCard(deckId: Long, oracleId: String)
+
+    @Query("SELECT DISTINCT cardId FROM deck_cards")
+    suspend fun deckCardIds(): List<String>
+
+    @Query(
+        "SELECT d.id AS id, d.name AS name, dc.quantity AS quantity FROM deck_cards dc " +
+            "JOIN decks d ON d.id = dc.deckId WHERE dc.oracleId = :oracleId ORDER BY d.name COLLATE NOCASE"
+    )
+    fun decksWithCard(oracleId: String): Flow<List<DeckUse>>
+}

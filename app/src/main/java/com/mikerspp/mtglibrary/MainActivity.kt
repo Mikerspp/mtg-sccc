@@ -1,0 +1,118 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
+package com.mikerspp.mtglibrary
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.LocalLibrary
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.mikerspp.mtglibrary.ui.AppTheme
+import com.mikerspp.mtglibrary.ui.card.CardScreen
+import com.mikerspp.mtglibrary.ui.collection.CollectionScreen
+import com.mikerspp.mtglibrary.ui.decks.DeckScreen
+import com.mikerspp.mtglibrary.ui.decks.DecksScreen
+import com.mikerspp.mtglibrary.ui.scan.ScanScreen
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { AppTheme { AppNav() } }
+    }
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab("collection", "Library", Icons.Default.LocalLibrary),
+    Tab("scan", "Scan", Icons.Default.CameraAlt),
+    Tab("decks", "Decks", Icons.Default.Style),
+)
+
+private fun NavController.openTab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+@Composable
+private fun AppNav() {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (tabs.any { it.route == route }) {
+                NavigationBar {
+                    tabs.forEach { t ->
+                        NavigationBarItem(
+                            selected = route == t.route,
+                            onClick = { nav.openTab(t.route) },
+                            icon = { Icon(t.icon, null) },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = nav,
+            startDestination = "collection",
+            modifier = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding),
+        ) {
+            composable("collection") {
+                CollectionScreen(onCard = { nav.navigate("card/$it") })
+            }
+            composable("scan") {
+                ScanScreen(onCard = { nav.navigate("card/$it") })
+            }
+            composable("decks") {
+                DecksScreen(onDeck = { nav.navigate("deck/$it") })
+            }
+            composable("card/{id}") { e ->
+                CardScreen(
+                    initialId = e.arguments?.getString("id").orEmpty(),
+                    onBack = { nav.popBackStack() },
+                    onDeck = { nav.navigate("deck/$it") },
+                )
+            }
+            composable("deck/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
+                DeckScreen(
+                    deckId = e.arguments?.getLong("id") ?: 0L,
+                    onBack = { nav.popBackStack() },
+                    onCard = { nav.navigate("card/$it") },
+                )
+            }
+        }
+    }
+}

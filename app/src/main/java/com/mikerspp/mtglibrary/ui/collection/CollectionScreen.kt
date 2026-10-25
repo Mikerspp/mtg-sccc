@@ -1,0 +1,263 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.mikerspp.mtglibrary.ui.collection
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mikerspp.mtglibrary.ui.AddByNameDialog
+import com.mikerspp.mtglibrary.ui.CardRow
+import com.mikerspp.mtglibrary.ui.appViewModel
+import com.mikerspp.mtglibrary.ui.euro
+
+@Composable
+fun CollectionScreen(onCard: (String) -> Unit) {
+    val vm = appViewModel { CollectionViewModel(it) }
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val filters by vm.filters.collectAsStateWithLifecycle()
+    val resolver = LocalContext.current.contentResolver
+    val snackbar = remember { SnackbarHostState() }
+    var menu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }
+    var addDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) vm.export(resolver, uri)
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.import(resolver, uri)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Library") },
+                actions = {
+                    Box {
+                        IconButton(onClick = { sortMenu = true }) { Icon(Icons.Default.SwapVert, "Sort") }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            Sort.entries.forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text(s.label) },
+                                    onClick = {
+                                        vm.update { it.copy(sort = s) }
+                                        sortMenu = false
+                                    },
+                                    trailingIcon = { if (filters.sort == s) Icon(Icons.Default.Check, null) },
+                                )
+                            }
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Update prices") }, onClick = {
+                                menu = false
+                                vm.refreshPrices()
+                            })
+                            DropdownMenuItem(text = { Text("Export CSV") }, onClick = {
+                                menu = false
+                                exporter.launch("mtg-library.csv")
+                            })
+                            DropdownMenuItem(text = { Text("Import CSV") }, onClick = {
+                                menu = false
+                                importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
+                            })
+                        }
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { addDialog = true }) { Icon(Icons.Default.Add, "Add by name") }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+        ) {
+            vm.busy?.let { label ->
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(label, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedTextField(
+                value = filters.query,
+                onValueChange = { q -> vm.update { it.copy(query = q) } },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = { Text("Search by name") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = {
+                    IconButton(onClick = { sheet = true }) {
+                        BadgedBox(badge = { if (filters.activeCount > 0) Badge { Text("${filters.activeCount}") } }) {
+                            Icon(Icons.Default.FilterList, "Filters")
+                        }
+                    }
+                },
+                singleLine = true,
+            )
+            Text(
+                "${ui.copies} cards · ${ui.unique} unique · ${euro(ui.value)}",
+                Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (ui.loaded && ui.cards.isEmpty()) {
+                Text(
+                    if (ui.totalCopies == 0) "No cards yet. Use Scan, or + to add by name." else "No cards match.",
+                    Modifier.padding(24.dp),
+                )
+            }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                items(ui.cards, key = { it.card.id }) { o ->
+                    CardRow(o.card, o.quantity, onClick = { onCard(o.card.id) })
+                }
+            }
+        }
+    }
+
+    if (sheet) FilterSheet(filters, ui.sets, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
+    if (addDialog) AddByNameDialog(onDismiss = { addDialog = false })
+}
+
+@Composable
+private fun FilterSheet(
+    f: Filters,
+    sets: List<Pair<String, String>>,
+    onChange: (Filters) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var setMenu by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 32.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Label("Colors")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf('W' to "White", 'U' to "Blue", 'B' to "Black", 'R' to "Red", 'G' to "Green", 'C' to "Colorless").forEach { (c, label) ->
+                    FilterChip(
+                        selected = c in f.colors,
+                        onClick = { onChange(f.copy(colors = f.colors.toggle(c))) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            Label("Type")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CARD_TYPES.forEach { t ->
+                    FilterChip(
+                        selected = t in f.types,
+                        onClick = { onChange(f.copy(types = f.types.toggle(t))) },
+                        label = { Text(t) },
+                    )
+                }
+            }
+            Label("Mana value")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (0..7).forEach { n ->
+                    FilterChip(
+                        selected = f.mana == n,
+                        onClick = { onChange(f.copy(mana = if (f.mana == n) null else n)) },
+                        label = { Text(if (n == 7) "7+" else "$n") },
+                    )
+                }
+            }
+            Label("Set")
+            Box {
+                OutlinedButton(onClick = { setMenu = true }) {
+                    Text(f.set?.let { code -> sets.firstOrNull { it.first == code }?.second ?: code.uppercase() } ?: "All sets")
+                }
+                DropdownMenu(expanded = setMenu, onDismissRequest = { setMenu = false }) {
+                    DropdownMenuItem(text = { Text("All sets") }, onClick = {
+                        onChange(f.copy(set = null))
+                        setMenu = false
+                    })
+                    sets.forEach { (code, name) ->
+                        DropdownMenuItem(text = { Text("$name (${code.uppercase()})") }, onClick = {
+                            onChange(f.copy(set = code))
+                            setMenu = false
+                        })
+                    }
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Printing not confirmed only", Modifier.weight(1f))
+                Switch(checked = f.unconfirmed, onCheckedChange = { onChange(f.copy(unconfirmed = it)) })
+            }
+            TextButton(onClick = { onChange(Filters(query = f.query, sort = f.sort)) }) { Text("Clear filters") }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+}
+
+private fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
