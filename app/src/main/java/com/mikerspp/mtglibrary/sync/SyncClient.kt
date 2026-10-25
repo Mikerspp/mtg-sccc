@@ -145,10 +145,11 @@ class SyncClient(private val context: Context, private val repo: Repository) {
                     delay(minOf(2_000L * failures, 30_000L))
                     continue
                 }
-                if (failures > 0 || !live) kick.trySend(Unit)
+                val reconnected = failures > 0 || !live
                 failures = 0
                 live = true
-                if (seq > serverSeq) kick.trySend(Unit)
+                if (seq < serverSeq) serverSeq = 0L
+                if (reconnected || seq > serverSeq) sync(manual = false)
             }
             live = false
         }

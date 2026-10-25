@@ -326,8 +326,10 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     val currentSeq: Long get() = lib.value.maxSeq
 
-    suspend fun awaitChange(since: Long, timeoutMs: Long): Long =
-        withTimeoutOrNull(timeoutMs) { lib.map { it.maxSeq }.first { it > since } } ?: lib.value.maxSeq
+    suspend fun awaitChange(since: Long, timeoutMs: Long): Long {
+        if (since > lib.value.maxSeq) return lib.value.maxSeq
+        return withTimeoutOrNull(timeoutMs) { lib.map { it.maxSeq }.first { it > since } } ?: lib.value.maxSeq
+    }
 
     fun exportCsv(target: File): Int {
         val list = owned.value.sortedBy { it.card.name.lowercase() }
