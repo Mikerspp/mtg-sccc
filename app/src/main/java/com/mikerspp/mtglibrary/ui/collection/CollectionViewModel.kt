@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mikerspp.mtglibrary.data.EntryEntity
 import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.Repository
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,8 @@ data class Filters(
         get() = listOf(colors.isNotEmpty(), types.isNotEmpty(), mana != null, set != null, unconfirmed).count { it }
 }
 
+data class Removed(val name: String, val entry: EntryEntity)
+
 data class CollectionUi(
     val cards: List<OwnedCard> = emptyList(),
     val copies: Int = 0,
@@ -63,7 +66,19 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CollectionUi())
 
+    val removals = MutableSharedFlow<Removed>(extraBufferCapacity = 8)
+
     fun update(change: (Filters) -> Filters) = filters.update(change)
+
+    fun remove(card: OwnedCard) {
+        viewModelScope.launch {
+            repo.removeEntry(card.card.id)?.let { removals.emit(Removed(card.card.name, it)) }
+        }
+    }
+
+    fun restore(entry: EntryEntity) {
+        viewModelScope.launch { repo.restoreEntry(entry) }
+    }
 
     fun refreshPrices() = runBusy("Updating prices…") {
         repo.refreshPrices { done, total -> busy = "Updating prices… $done/$total" }

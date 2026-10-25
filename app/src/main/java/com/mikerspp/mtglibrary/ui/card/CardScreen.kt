@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,12 +56,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.DeckUse
 import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.CardThumb
+import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -81,6 +83,7 @@ fun CardScreen(initialId: String, onBack: () -> Unit, onDeck: (Long) -> Unit) {
     }.collectAsStateWithLifecycle(0)
     var showPrints by remember { mutableStateOf(false) }
     var showAddDeck by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -143,6 +146,13 @@ fun CardScreen(initialId: String, onBack: () -> Unit, onDeck: (Long) -> Unit) {
                 }
                 OutlinedButton(onClick = { showPrints = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose printing") }
                 OutlinedButton(onClick = { showAddDeck = true }, modifier = Modifier.fillMaxWidth()) { Text("Add to deck") }
+                if (qty > 0) {
+                    TextButton(
+                        onClick = { confirmRemove = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Remove from library") }
+                }
                 if (uses.isNotEmpty()) {
                     Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     uses.forEach { u ->
@@ -171,6 +181,21 @@ fun CardScreen(initialId: String, onBack: () -> Unit, onDeck: (Long) -> Unit) {
     }
     if (showAddDeck && c != null) {
         AddToDeckDialog(c, onDismiss = { showAddDeck = false })
+    }
+    if (confirmRemove && c != null) {
+        val copies = entry?.quantity ?: 0
+        ConfirmDialog(
+            title = "Remove card?",
+            text = "Removes $copies ${if (copies == 1) "copy" else "copies"} of ${c.name} from your library.",
+            confirm = "Remove",
+            onDismiss = { confirmRemove = false },
+        ) {
+            scope.launch {
+                repo.setQuantity(c.id, 0)
+                confirmRemove = false
+                onBack()
+            }
+        }
     }
 }
 

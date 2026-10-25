@@ -12,6 +12,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+const val USER_AGENT = "MTGLibrary/1.0 (Android)"
+
 class Scryfall {
     private val base = "https://api.scryfall.com"
     private val lock = Mutex()
@@ -26,7 +28,7 @@ class Scryfall {
                 try {
                     conn.connectTimeout = 10_000
                     conn.readTimeout = 20_000
-                    conn.setRequestProperty("User-Agent", "MTGLibrary/1.0")
+                    conn.setRequestProperty("User-Agent", USER_AGENT)
                     conn.setRequestProperty("Accept", "application/json")
                     if (body != null) {
                         conn.requestMethod = "POST"

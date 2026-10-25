@@ -40,8 +40,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,8 +61,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.ui.CardRow
+import com.mikerspp.mtglibrary.ui.SwipeToDelete
 import com.mikerspp.mtglibrary.ui.appViewModel
 import com.mikerspp.mtglibrary.ui.euro
+import kotlinx.coroutines.launch
 
 @Composable
 fun CollectionScreen(onCard: (String) -> Unit) {
@@ -75,6 +79,14 @@ fun CollectionScreen(onCard: (String) -> Unit) {
     var addDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        vm.removals.collect { r ->
+            launch {
+                val result = snackbar.showSnackbar("Removed ${r.name}", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                if (result == SnackbarResult.ActionPerformed) vm.restore(r.entry)
+            }
+        }
+    }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vm.export(resolver, uri)
@@ -168,7 +180,9 @@ fun CollectionScreen(onCard: (String) -> Unit) {
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                 items(ui.cards, key = { it.card.id }) { o ->
-                    CardRow(o.card, o.quantity, onClick = { onCard(o.card.id) })
+                    SwipeToDelete(onDelete = { vm.remove(o) }) {
+                        CardRow(o.card, o.quantity, onClick = { onCard(o.card.id) })
+                    }
                 }
             }
         }

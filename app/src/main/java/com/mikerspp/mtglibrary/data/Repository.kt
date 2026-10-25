@@ -54,6 +54,14 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         maxOf(q, 0)
     }
 
+    suspend fun removeEntry(cardId: String): EntryEntity? = db.withTransaction {
+        val e = dao.entry(cardId)
+        if (e != null) dao.deleteEntry(cardId)
+        e
+    }
+
+    suspend fun restoreEntry(entry: EntryEntity) = dao.upsertEntry(entry)
+
     suspend fun setQuantity(cardId: String, q: Int) {
         val current = quantity(cardId)
         if (q != current) add(cardId, q - current)
