@@ -48,6 +48,7 @@ import com.mikerspp.mtglibrary.ui.card.CardScreen
 import com.mikerspp.mtglibrary.ui.collection.CollectionScreen
 import com.mikerspp.mtglibrary.ui.decks.DeckScreen
 import com.mikerspp.mtglibrary.ui.decks.DecksScreen
+import com.mikerspp.mtglibrary.ui.decks.ImportDeckScreen
 import com.mikerspp.mtglibrary.ui.scan.ScanScreen
 
 class MainActivity : ComponentActivity() {
@@ -169,7 +170,16 @@ private fun AppNav() {
                 )
             }
             composable("decks") {
-                DecksScreen(onDeck = { nav.navigate("deck/$it") })
+                DecksScreen(onDeck = { nav.navigate("deck/$it") }, onImport = { nav.navigate("import") })
+            }
+            composable("import") {
+                ImportDeckScreen(
+                    onBack = { nav.popBackStack() },
+                    onDone = { id ->
+                        nav.popBackStack()
+                        nav.navigate("deck/$id")
+                    },
+                )
             }
             composable(
                 "card/{id}?deck={deck}",

@@ -57,6 +57,12 @@ class Scryfall {
         }
     }
 
+    suspend fun getText(url: String): String {
+        val (code, text) = call(url)
+        if (code != 200) throw IOException("Download failed ($code)")
+        return text
+    }
+
     suspend fun printing(set: String, number: String): CardEntity? {
         val (code, text) = call("$base/cards/${enc(set.lowercase())}/${enc(number)}")
         return when (code) {

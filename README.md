@@ -11,6 +11,7 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Views: list, gallery, binder pages, shelves. Rows tinted by card colors.
 - Swipe left/right on a card page to move through the list.
 - Decks built from owned cards. Shows what you're missing.
+- Import decks: official precons (MTGJSON catalog, exact printings, commander set) or a pasted list (Moxfield/Archidekt/Arena). Choose to add the cards to the library or not.
 - Multi-select: long-press (phone) or Ctrl/Shift-click (PC), then New deck, Add to deck, Mark foil or Remove.
 - Commander decks: commander color tint, off-color flags, 100-card count, singleton check, partner.
 - Foil tracked per copy (normal and foil counts, foil prices). Foil toggle when scanning.

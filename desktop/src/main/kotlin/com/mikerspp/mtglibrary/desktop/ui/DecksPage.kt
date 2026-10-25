@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,9 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -50,6 +57,7 @@ import com.mikerspp.mtglibrary.desktop.DesktopRepository
 import com.mikerspp.mtglibrary.desktop.combineIdentity
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.ui.ImportDeckPanel
 import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.NewDeckDialog
 import com.mikerspp.mtglibrary.ui.colorBrush
@@ -70,11 +78,17 @@ fun DecksPage(repo: DesktopRepository, open: String? = null, onOpened: () -> Uni
         }
     }
     var create by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(290.dp).fillMaxHeight()) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Decks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { importing = true }) {
+                    Icon(Icons.Default.Download, null)
+                    Text("Import", Modifier.padding(start = 4.dp))
+                }
+                Spacer(Modifier.width(8.dp))
                 FilledTonalButton(onClick = { create = true }) {
                     Icon(Icons.Default.Add, null)
                     Text("New", Modifier.padding(start = 4.dp))
@@ -114,6 +128,26 @@ fun DecksPage(repo: DesktopRepository, open: String? = null, onOpened: () -> Uni
         }
     }
 
+    if (importing) {
+        Dialog(onDismissRequest = { importing = false }) {
+            Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(620.dp).height(760.dp)) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Import deck", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { importing = false }) { Icon(Icons.Default.Close, "Close") }
+                    }
+                    ImportDeckPanel(
+                        service = repo.importService,
+                        save = { plan, own -> repo.importDeck(plan, own) },
+                        onDone = { uid ->
+                            importing = false
+                            selected = uid
+                        },
+                    )
+                }
+            }
+        }
+    }
     if (create) {
         NewDeckDialog(onDismiss = { create = false }) { name, commander ->
             selected = repo.createDeck(name, commander)

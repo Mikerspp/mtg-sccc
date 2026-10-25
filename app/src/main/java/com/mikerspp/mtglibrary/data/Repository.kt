@@ -416,6 +416,17 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
             id
         }
 
+    suspend fun importDeck(plan: ImportPlan, own: Boolean): Long = db.withTransaction {
+        dao.upsertCards(plan.lines.map { it.card }.distinctBy { it.id })
+        val id = createDeck(plan.name.ifBlank { "Imported deck" }, plan.commanderDeck)
+        plan.lines.groupBy { it.card.oracleId }.forEach { (_, group) ->
+            addToDeck(id, group.first().card, group.sumOf { it.quantity })
+        }
+        if (plan.commanderDeck) plan.commanders.forEach { setCommander(id, it, true) }
+        if (own) plan.lines.forEach { add(it.card.id, it.quantity, chosen = it.exact, foil = it.foil) }
+        id
+    }
+
     suspend fun cardsFor(ids: Collection<String>): List<CardEntity> = ids.toList().chunked(500).flatMap { dao.cardsByIds(it) }
 
     suspend fun snapshotSince(since: Long): SyncState {

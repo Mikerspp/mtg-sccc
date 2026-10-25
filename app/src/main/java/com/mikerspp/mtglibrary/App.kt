@@ -9,6 +9,7 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.mikerspp.mtglibrary.data.AppDatabase
+import com.mikerspp.mtglibrary.data.DeckImportService
 import com.mikerspp.mtglibrary.data.MIGRATION_1_2
 import com.mikerspp.mtglibrary.data.MIGRATION_2_3
 import com.mikerspp.mtglibrary.data.MIGRATION_3_4
@@ -33,6 +34,8 @@ class App : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val syncClient: SyncClient by lazy { SyncClient(this, repo) }
+
+    val importService: DeckImportService by lazy { DeckImportService(Scryfall()) }
 
     val themeState: ThemeState by lazy { ThemeState(getSharedPreferences("app", MODE_PRIVATE)) }
 
@@ -59,6 +62,9 @@ val Context.repo: Repository
 
 val Context.syncClient: SyncClient
     get() = (applicationContext as App).syncClient
+
+val Context.importService: DeckImportService
+    get() = (applicationContext as App).importService
 
 val Context.appScope: CoroutineScope
     get() = (applicationContext as App).scope

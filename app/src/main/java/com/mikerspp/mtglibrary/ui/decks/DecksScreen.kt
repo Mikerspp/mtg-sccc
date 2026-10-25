@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
@@ -78,14 +79,24 @@ private fun identityOf(vararg ids: String?): String =
     ids.filterNotNull().joinToString("").toSet().sortedBy { "WUBRG".indexOf(it) }.joinToString("")
 
 @Composable
-fun DecksScreen(onDeck: (Long) -> Unit) {
+fun DecksScreen(onDeck: (Long) -> Unit, onImport: () -> Unit) {
     val repo = LocalContext.current.repo
     val scope = rememberCoroutineScope()
     val decks by remember { repo.deckSummaries() }.collectAsStateWithLifecycle(emptyList())
     var create by remember { mutableStateOf(false) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Decks") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Decks") },
+                actions = {
+                    TextButton(onClick = onImport) {
+                        Icon(Icons.Default.Download, null)
+                        Text("Import", Modifier.padding(start = 4.dp))
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = { create = true }) { Icon(Icons.Default.Add, "New deck") }
         },

@@ -2,7 +2,9 @@ package com.mikerspp.mtglibrary.desktop
 
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.Csv
+import com.mikerspp.mtglibrary.data.DeckImportService
 import com.mikerspp.mtglibrary.data.DeckLine
+import com.mikerspp.mtglibrary.data.ImportPlan
 import com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
 import com.mikerspp.mtglibrary.data.FORMAT_NORMAL
 import com.mikerspp.mtglibrary.data.OwnedCard
@@ -53,6 +55,7 @@ fun combineIdentity(vararg parts: String?): String =
 
 class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private val api = Scryfall()
+    val importService = DeckImportService(api)
     private val file = File(dir, "library.json")
     private val seqFile = File(dir, "sync-seq.json")
     private var saveJob: Job? = null
@@ -342,6 +345,17 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         val cards = ids.mapNotNull { lib.value.cards[it] }.distinctBy { it.oracleId }
         cards.forEach { addToDeck(uid, it) }
         return cards.size
+    }
+
+    fun importDeck(plan: ImportPlan, own: Boolean): String {
+        mutate { it.putCards(plan.lines.map { l -> l.card }.distinctBy { c -> c.id }) }
+        val uid = createDeck(plan.name.ifBlank { "Imported deck" }, plan.commanderDeck)
+        plan.lines.groupBy { it.card.oracleId }.forEach { (_, group) ->
+            addToDeck(uid, group.first().card, group.sumOf { it.quantity })
+        }
+        if (plan.commanderDeck) plan.commanders.forEach { setCommander(uid, it, true) }
+        if (own) plan.lines.forEach { add(it.card.id, it.quantity, chosen = it.exact, foil = it.foil) }
+        return uid
     }
 
     fun createDeckWith(name: String, commander: Boolean, ids: Collection<String>, commanders: List<String>): String {
