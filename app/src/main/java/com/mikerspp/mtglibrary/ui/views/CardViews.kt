@@ -1,0 +1,368 @@
+package com.mikerspp.mtglibrary.ui.views
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Reorder
+import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.ui.CARD_RATIO
+
+enum class ViewMode(val label: String) {
+    LIST("List"),
+    GALLERY("Gallery"),
+    BINDER("Binder"),
+    SHELVES("Shelves"),
+}
+
+enum class Grouping(val label: String) {
+    TYPE("type"),
+    COLOR("color"),
+    SET("set"),
+    MANA("mana value"),
+}
+
+data class CardItem(
+    val key: String,
+    val card: CardEntity,
+    val quantity: Int,
+    val warn: Boolean = false,
+    val dim: Boolean = false,
+)
+
+class ViewState(private val prefs: SharedPreferences, private val scope: String) {
+    var mode by mutableStateOf(enumOr(prefs.getString("$scope.mode", null), ViewMode.LIST))
+        private set
+    var columns by mutableIntStateOf(prefs.getInt("$scope.columns", 3))
+        private set
+    var grouping by mutableStateOf(enumOr(prefs.getString("$scope.grouping", null), Grouping.TYPE))
+        private set
+
+    fun updateMode(value: ViewMode) {
+        mode = value
+        prefs.edit().putString("$scope.mode", value.name).apply()
+    }
+
+    fun cycleColumns() {
+        columns = if (columns >= 4) 2 else columns + 1
+        prefs.edit().putInt("$scope.columns", columns).apply()
+    }
+
+    fun updateGrouping(value: Grouping) {
+        grouping = value
+        prefs.edit().putString("$scope.grouping", value.name).apply()
+    }
+}
+
+private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+    enumValues<E>().firstOrNull { it.name == name } ?: default
+
+@Composable
+fun rememberViewState(scope: String): ViewState {
+    val context = LocalContext.current
+    return remember(scope) { ViewState(context.getSharedPreferences("views", Context.MODE_PRIVATE), scope) }
+}
+
+private fun ViewMode.icon(): ImageVector = when (this) {
+    ViewMode.LIST -> Icons.Default.Reorder
+    ViewMode.GALLERY -> Icons.Default.GridView
+    ViewMode.BINDER -> Icons.Default.AutoStories
+    ViewMode.SHELVES -> Icons.Default.ViewCarousel
+}
+
+@Composable
+fun ViewMenu(state: ViewState) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(state.mode.icon(), "Change view") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ViewMode.entries.forEach { m ->
+                DropdownMenuItem(
+                    text = { Text(m.label) },
+                    leadingIcon = { Icon(m.icon(), null) },
+                    trailingIcon = { if (state.mode == m) Icon(Icons.Default.Check, null) },
+                    onClick = {
+                        state.updateMode(m)
+                        open = false
+                    },
+                )
+            }
+            if (state.mode == ViewMode.GALLERY) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text("Cards per row: ${state.columns}") }, onClick = { state.cycleColumns() })
+            }
+            if (state.mode == ViewMode.SHELVES) {
+                HorizontalDivider()
+                Grouping.entries.forEach { g ->
+                    DropdownMenuItem(
+                        text = { Text("Group by ${g.label}") },
+                        trailingIcon = { if (state.grouping == g) Icon(Icons.Default.Check, null) },
+                        onClick = {
+                            state.updateGrouping(g)
+                            open = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val DETECT_ORDER = listOf("Creature", "Land", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment")
+private val TYPE_ORDER = listOf("Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land", "Other")
+private val COLOR_NAMES = mapOf('W' to "White", 'U' to "Blue", 'B' to "Black", 'R' to "Red", 'G' to "Green")
+private val COLOR_ORDER = listOf("White", "Blue", "Black", "Red", "Green", "Multicolor", "Colorless")
+
+fun primaryType(typeLine: String): String {
+    val front = typeLine.substringBefore("//").substringBefore("—")
+    return DETECT_ORDER.firstOrNull { front.contains(it, ignoreCase = true) } ?: "Other"
+}
+
+fun typeRank(typeLine: String): Int = TYPE_ORDER.indexOf(primaryType(typeLine))
+
+private fun colorGroup(colors: String): String = when {
+    colors.isEmpty() -> "Colorless"
+    colors.length > 1 -> "Multicolor"
+    else -> COLOR_NAMES[colors[0]] ?: "Colorless"
+}
+
+fun groupItems(items: List<CardItem>, grouping: Grouping): List<Pair<String, List<CardItem>>> = when (grouping) {
+    Grouping.TYPE -> items.groupBy { primaryType(it.card.typeLine) }.toList()
+        .sortedBy { TYPE_ORDER.indexOf(it.first) }
+    Grouping.COLOR -> items.groupBy { colorGroup(it.card.colors) }.toList()
+        .sortedBy { COLOR_ORDER.indexOf(it.first) }
+    Grouping.SET -> items.groupBy { it.card.setName }.toList()
+        .sortedByDescending { (_, list) -> list.maxOf { it.card.releasedAt } }
+    Grouping.MANA -> items.groupBy { if (it.card.cmc >= 7) 7 else it.card.cmc.toInt() }.toList()
+        .sortedBy { it.first }
+        .map { (mv, list) -> (if (mv == 7) "Mana value 7+" else "Mana value $mv") to list }
+}
+
+@Composable
+fun CardCollection(
+    items: List<CardItem>,
+    state: ViewState,
+    onOpen: (CardItem) -> Unit,
+    modifier: Modifier = Modifier,
+    pinned: Pair<String, List<CardItem>>? = null,
+    listSections: Boolean = false,
+    emptyText: String? = null,
+    row: @Composable (CardItem) -> Unit,
+) {
+    val all = remember(items, pinned) { (pinned?.second ?: emptyList()) + items }
+    if (all.isEmpty()) {
+        if (emptyText != null) Text(emptyText, modifier.padding(24.dp))
+        return
+    }
+    when (state.mode) {
+        ViewMode.LIST -> {
+            val sections = remember(items, pinned, listSections) {
+                buildList {
+                    if (pinned != null) add(pinned)
+                    if (listSections) addAll(groupItems(items, Grouping.TYPE)) else add("" to items)
+                }
+            }
+            LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                sections.forEach { (title, list) ->
+                    if (title.isNotEmpty()) {
+                        item(key = "header-$title") { SectionHeader(title, list.sumOf { it.quantity }) }
+                    }
+                    items(list, key = { it.key }) { row(it) }
+                }
+            }
+        }
+        ViewMode.GALLERY -> LazyVerticalGrid(
+            columns = GridCells.Fixed(state.columns),
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 88.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(all, key = { it.key }) { CardTile(it, Modifier.fillMaxWidth(), onOpen) }
+        }
+        ViewMode.BINDER -> BinderView(all, onOpen, modifier)
+        ViewMode.SHELVES -> {
+            val groups = remember(items, pinned, state.grouping) {
+                listOfNotNull(pinned) + groupItems(items, state.grouping)
+            }
+            LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                items(groups, key = { it.first }) { (title, list) ->
+                    Column {
+                        SectionHeader(title, list.sumOf { it.quantity })
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(list, key = { it.key }) { CardTile(it, Modifier.width(100.dp), onOpen) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, count: Int) {
+    Text(
+        "$title ($count)",
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+fun CardTile(item: CardItem, modifier: Modifier, onOpen: (CardItem) -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
+    val warn = if (item.warn) Modifier.border(2.dp, MaterialTheme.colorScheme.error, shape) else Modifier
+    Box(
+        modifier
+            .aspectRatio(CARD_RATIO)
+            .alpha(if (item.dim) 0.5f else 1f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(warn)
+            .clickable { onOpen(item) }
+    ) {
+        val url = item.card.imageNormal ?: item.card.imageSmall
+        if (url == null) {
+            Text(
+                item.card.name,
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            AsyncImage(
+                model = url,
+                contentDescription = item.card.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (item.quantity != 1) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.72f),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp),
+            ) {
+                Text(
+                    "×${item.quantity}",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BinderView(items: List<CardItem>, onOpen: (CardItem) -> Unit, modifier: Modifier) {
+    val pages = (items.size + 8) / 9
+    val pager = rememberPagerState { pages }
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(bottom = 72.dp)
+    ) {
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) { page ->
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val gap = 6.dp
+                val tile = minOf((maxWidth - gap * 2) / 3, ((maxHeight - gap * 2) / 3) * CARD_RATIO)
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    for (r in 0 until 3) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            for (c in 0 until 3) {
+                                val i = page * 9 + r * 3 + c
+                                if (i < items.size) {
+                                    CardTile(items[i], Modifier.width(tile), onOpen)
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .width(tile)
+                                            .aspectRatio(CARD_RATIO)
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            "Page ${pager.currentPage + 1} of $pages",
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 4.dp),
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}

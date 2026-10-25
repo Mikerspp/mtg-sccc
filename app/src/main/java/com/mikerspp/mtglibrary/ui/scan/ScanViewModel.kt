@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.Repository
+import com.mikerspp.mtglibrary.data.similarity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
@@ -24,7 +25,11 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
         private set
     var pending by mutableStateOf<CardEntity?>(null)
         private set
+    var pendingExact by mutableStateOf(false)
+        private set
     var last by mutableStateOf<CardEntity?>(null)
+        private set
+    var lastExact by mutableStateOf(false)
         private set
     var lastOwned by mutableIntStateOf(0)
         private set
@@ -44,6 +49,9 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
     private var previous: String? = null
     private var locked: String? = null
     private var lastSeen = 0L
+    private var stableSince = 0L
+    private var recentPrinting: Pair<String, String>? = null
+    private var recentPrintingAt = 0L
     private var busy = false
 
     fun setTarget(id: Long?) {
@@ -57,39 +65,60 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
         pending = null
     }
 
-    fun onFrame(text: String?) {
+    fun onFrame(read: ScanRead?) {
         val now = SystemClock.elapsedRealtime()
+        val text = read?.name
+        val readSet = read?.set
+        val readNumber = read?.number
+        if (readSet != null && readNumber != null) {
+            recentPrinting = readSet to readNumber
+            recentPrintingAt = now
+        }
         if (text == null) {
             previous = null
-            if (locked != null && now - lastSeen > 800) locked = null
+            stableSince = 0L
+            if (now - lastSeen > 800) {
+                locked = null
+                recentPrinting = null
+            }
             return
         }
         lastSeen = now
         val stable = previous?.let { similarity(it, text) >= 0.85 } == true
         previous = text
-        if (!stable || busy || pending != null) return
+        if (!stable) {
+            stableSince = 0L
+            return
+        }
+        if (stableSince == 0L) stableSince = now
+        if (busy || pending != null) return
         locked?.let {
             if (similarity(it, text) >= 0.6) return
             locked = null
+            recentPrinting = null
         }
         val key = text.lowercase()
         misses[key]?.let { if (now - it < 4000) return }
+        val printing = recentPrinting?.takeIf { now - recentPrintingAt < 1500 }
+        if (printing == null && now - stableSince < 700) return
 
         busy = true
         status = "Looking up \"$text\"…"
         viewModelScope.launch {
             try {
-                val card = repo.lookupByName(text)
-                if (card == null) {
+                val found = repo.lookupScan(text, printing?.first, printing?.second)
+                if (found == null) {
                     misses[key] = SystemClock.elapsedRealtime()
                     status = "No match for \"$text\""
                 } else {
+                    val (card, exact) = found
                     locked = text
                     if (bulk) {
-                        status = apply(card)
+                        status = apply(card, exact)
                     } else {
                         pending = card
-                        status = "Found ${card.name}"
+                        pendingExact = exact
+                        status = "Found ${card.name} (${printingLabel(card)})"
                     }
                     events.tryEmit(Unit)
                 }
@@ -102,35 +131,40 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
         }
     }
 
-    private suspend fun apply(card: CardEntity): String {
+    private fun printingLabel(card: CardEntity) = "${card.setCode.uppercase()} #${card.collectorNumber}"
+
+    private suspend fun apply(card: CardEntity, exact: Boolean): String {
         val deck = deckId
         val owned = repo.ownedCopies(card.oracleId)
+        val label = if (exact) " (${printingLabel(card)})" else ""
         val message: String
         val library: Int
         if (deck == null) {
-            repo.add(card.id)
+            repo.add(card.id, chosen = exact)
             library = 1
             lastWasOwned = false
-            message = "Added ${card.name}"
+            message = "Added ${card.name}$label"
         } else {
             library = if (owned == 0) 1 else 0
-            if (library == 1) repo.add(card.id)
+            if (library == 1) repo.add(card.id, chosen = exact)
             lastInDeck = repo.addToDeck(deck, card)
             lastWasOwned = owned > 0
-            message = if (owned > 0) "Added ${card.name} to deck. Already owned." else "Added ${card.name} to deck and library"
+            message = if (owned > 0) "Added ${card.name} to deck. Already owned." else "Added ${card.name}$label to deck and library"
         }
         history.addLast(ScanAction(card, library, deck, counted = true))
         canUndo = true
         sessionCount++
         last = card
+        lastExact = exact
         lastOwned = owned + library
         return message
     }
 
     fun confirm() {
         val card = pending ?: return
+        val exact = pendingExact
         pending = null
-        viewModelScope.launch { status = apply(card) }
+        viewModelScope.launch { status = apply(card, exact) }
     }
 
     fun skip() {
@@ -140,8 +174,9 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
 
     fun plusOne() {
         val card = last ?: return
+        val exact = lastExact
         viewModelScope.launch {
-            status = apply(card)
+            status = apply(card, exact)
             events.tryEmit(Unit)
         }
     }
@@ -149,7 +184,7 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
     fun libraryCopy() {
         val card = last ?: return
         viewModelScope.launch {
-            repo.add(card.id)
+            repo.add(card.id, chosen = lastExact)
             history.addLast(ScanAction(card, 1, null, counted = false))
             canUndo = true
             lastOwned = repo.ownedCopies(card.oracleId)
@@ -159,7 +194,7 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
 
     fun manual(card: CardEntity) {
         viewModelScope.launch {
-            status = apply(card)
+            status = apply(card, exact = false)
             events.tryEmit(Unit)
         }
     }

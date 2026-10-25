@@ -59,7 +59,7 @@ fun CameraPreview(analyzer: ImageAnalysis.Analyzer, torch: Boolean, modifier: Mo
                     ResolutionSelector.Builder()
                         .setAspectRatioStrategy(ratio)
                         .setResolutionStrategy(
-                            ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                            ResolutionStrategy(Size(1600, 1200), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
                         )
                         .build()
                 )
@@ -104,6 +104,11 @@ fun GuideOverlay(modifier: Modifier = Modifier) {
             color = Color(0x55FFD54F),
             topLeft = Offset(Guide.nameLeft * w, Guide.nameTop * h),
             size = androidx.compose.ui.geometry.Size((Guide.nameRight - Guide.nameLeft) * w, (Guide.nameBottom - Guide.nameTop) * h),
+        )
+        drawRect(
+            color = Color(0x4D4FC3F7),
+            topLeft = Offset(Guide.setLeft * w, Guide.setTop * h),
+            size = androidx.compose.ui.geometry.Size((Guide.setRight - Guide.setLeft) * w, (Guide.setBottom - Guide.setTop) * h),
         )
     }
 }

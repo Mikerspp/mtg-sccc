@@ -5,6 +5,9 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+const val FORMAT_NORMAL = "normal"
+const val FORMAT_COMMANDER = "commander"
+
 @Entity(tableName = "cards", indices = [Index("oracleId"), Index("name")])
 data class CardEntity(
     @PrimaryKey val id: String,
@@ -18,6 +21,7 @@ data class CardEntity(
     val cmc: Double,
     val typeLine: String,
     val colors: String,
+    val colorIdentity: String,
     val imageSmall: String?,
     val imageNormal: String?,
     val priceEur: Double?,
@@ -39,7 +43,12 @@ data class DeckEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val createdAt: Long,
+    val format: String = FORMAT_NORMAL,
+    val commander1: String? = null,
+    val commander2: String? = null,
 )
+
+val DeckEntity.isCommander: Boolean get() = format == FORMAT_COMMANDER
 
 @Entity(tableName = "deck_cards", primaryKeys = ["deckId", "oracleId"])
 data class DeckCardEntity(
@@ -62,6 +71,16 @@ data class DeckLine(
     val owned: Int,
 )
 
-data class DeckSummary(val id: Long, val name: String, val total: Int, val missing: Int)
+data class DeckSummary(
+    val id: Long,
+    val name: String,
+    val total: Int,
+    val missing: Int,
+    val format: String,
+    val c1: String?,
+    val c2: String?,
+)
+
+val DeckSummary.isCommander: Boolean get() = format == FORMAT_COMMANDER
 
 data class DeckUse(val id: Long, val name: String, val quantity: Int)

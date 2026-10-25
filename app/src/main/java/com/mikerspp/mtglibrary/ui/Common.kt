@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -37,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +62,26 @@ import java.text.NumberFormat
 import java.util.Currency
 
 const val CARD_RATIO = 63f / 88f
+
+object Browse {
+    var ids: List<String> = emptyList()
+}
+
+private val MANA_COLORS = mapOf(
+    'W' to Color(0xFFE6D08C),
+    'U' to Color(0xFF2F7FD1),
+    'B' to Color(0xFF6A5D74),
+    'R' to Color(0xFFD84A3A),
+    'G' to Color(0xFF2E8B57),
+)
+private val COLORLESS = Color(0xFF9E9E9E)
+
+fun manaColors(colors: String): List<Color> = colors.mapNotNull { MANA_COLORS[it] }.ifEmpty { listOf(COLORLESS) }
+
+fun colorBrush(colors: String, alpha: Float): Brush {
+    val list = manaColors(colors).map { it.copy(alpha = alpha) }
+    return if (list.size == 1) SolidColor(list[0]) else Brush.horizontalGradient(list)
+}
 
 private val euroFormat: NumberFormat = NumberFormat.getCurrencyInstance().apply { currency = Currency.getInstance("EUR") }
 
@@ -84,7 +110,11 @@ fun CardThumb(url: String?, width: Dp = 40.dp) {
 @Composable
 fun CardRow(card: CardEntity, quantity: Int, onClick: () -> Unit) {
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.surface)
+            .background(colorBrush(card.colors, 0.22f))
+            .clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { CardThumb(card.imageSmall) },
         headlineContent = { Text(card.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
@@ -218,6 +248,39 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm:
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(text.trim()) }, enabled = text.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun NewDeckDialog(onDismiss: () -> Unit, onCreate: (String, Boolean) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var commander by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New deck") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text("Name") },
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Commander deck", Modifier.weight(1f))
+                    Switch(checked = commander, onCheckedChange = { commander = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name.trim(), commander) }, enabled = name.isNotBlank()) { Text("Create") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

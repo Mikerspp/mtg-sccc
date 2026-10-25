@@ -20,6 +20,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     fun deckSummaries() = dao.deckSummaries()
     fun deckFlow(id: Long) = dao.deckFlow(id)
     fun deckLines(id: Long) = dao.deckLines(id)
+    fun deckCardFlow(deckId: Long, oracleId: String) = dao.deckCardFlow(deckId, oracleId)
 
     suspend fun autocomplete(query: String) = api.autocomplete(query)
     suspend fun prints(oracleId: String) = api.prints(oracleId)
@@ -31,6 +32,27 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         dao.ownedByOracle(card.oracleId)?.let { return it }
         dao.upsertCard(card)
         return card
+    }
+
+    suspend fun lookupScan(name: String, set: String?, number: String?): Pair<CardEntity, Boolean>? {
+        if (set != null && number != null) {
+            val exact = try {
+                api.printing(set, number)
+            } catch (e: java.io.IOException) {
+                null
+            }
+            if (exact != null && similarity(exact.name.substringBefore(" // "), name) >= 0.6) {
+                dao.upsertCard(exact)
+                return exact to true
+            }
+        }
+        return lookupByName(name)?.let { it to false }
+    }
+
+    suspend fun refreshAllCards() {
+        dao.allCardIds().chunked(75).forEach { chunk ->
+            dao.upsertCards(api.collection(chunk.map { JSONObject().put("id", it) }))
+        }
     }
 
     suspend fun addByName(name: String): CardEntity? {
@@ -87,8 +109,37 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         }
     }
 
-    suspend fun createDeck(name: String): Long =
-        dao.insertDeck(DeckEntity(name = name, createdAt = System.currentTimeMillis()))
+    suspend fun createDeck(name: String, commander: Boolean = false): Long =
+        dao.insertDeck(
+            DeckEntity(
+                name = name,
+                createdAt = System.currentTimeMillis(),
+                format = if (commander) FORMAT_COMMANDER else FORMAT_NORMAL,
+            )
+        )
+
+    suspend fun setCommanderFormat(id: Long, commander: Boolean) =
+        dao.setFormat(id, if (commander) FORMAT_COMMANDER else FORMAT_NORMAL)
+
+    suspend fun setCommander(deckId: Long, oracleId: String, on: Boolean) = db.withTransaction {
+        val d = dao.deck(deckId) ?: return@withTransaction
+        if (on) {
+            when {
+                d.commander1 == oracleId || d.commander2 == oracleId -> Unit
+                d.commander1 == null -> dao.setCommanders(deckId, oracleId, d.commander2)
+                else -> dao.setCommanders(deckId, d.commander1, oracleId)
+            }
+        } else {
+            dropCommander(d, oracleId)
+        }
+    }
+
+    private suspend fun dropCommander(d: DeckEntity, oracleId: String) {
+        when (oracleId) {
+            d.commander1 -> dao.setCommanders(d.id, d.commander2, null)
+            d.commander2 -> dao.setCommanders(d.id, d.commander1, null)
+        }
+    }
 
     suspend fun renameDeck(id: Long, name: String) = dao.renameDeck(id, name)
 
@@ -100,16 +151,24 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     suspend fun addToDeck(deckId: Long, card: CardEntity, n: Int = 1): Int = db.withTransaction {
         val dc = dao.deckCard(deckId, card.oracleId)
         val q = (dc?.quantity ?: 0) + n
-        if (q <= 0) dao.deleteDeckCard(deckId, card.oracleId)
-        else dao.upsertDeckCard(DeckCardEntity(deckId, card.oracleId, dc?.cardId ?: card.id, q))
+        if (q <= 0) {
+            dao.deleteDeckCard(deckId, card.oracleId)
+            dao.deck(deckId)?.let { dropCommander(it, card.oracleId) }
+        } else {
+            dao.upsertDeckCard(DeckCardEntity(deckId, card.oracleId, dc?.cardId ?: card.id, q))
+        }
         maxOf(q, 0)
     }
 
     suspend fun ownedCopies(oracleId: String): Int = dao.ownedCountNow(oracleId)
 
-    suspend fun setDeckQuantity(deckId: Long, oracleId: String, cardId: String, q: Int) {
-        if (q <= 0) dao.deleteDeckCard(deckId, oracleId)
-        else dao.upsertDeckCard(DeckCardEntity(deckId, oracleId, cardId, q))
+    suspend fun setDeckQuantity(deckId: Long, oracleId: String, cardId: String, q: Int) = db.withTransaction {
+        if (q <= 0) {
+            dao.deleteDeckCard(deckId, oracleId)
+            dao.deck(deckId)?.let { dropCommander(it, oracleId) }
+        } else {
+            dao.upsertDeckCard(DeckCardEntity(deckId, oracleId, cardId, q))
+        }
     }
 
     suspend fun exportCsv(resolver: ContentResolver, uri: Uri): Int {

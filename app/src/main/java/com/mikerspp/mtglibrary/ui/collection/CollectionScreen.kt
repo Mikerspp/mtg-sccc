@@ -60,6 +60,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
+import com.mikerspp.mtglibrary.ui.Browse
+import com.mikerspp.mtglibrary.ui.views.CardCollection
+import com.mikerspp.mtglibrary.ui.views.CardItem
+import com.mikerspp.mtglibrary.ui.views.ViewMenu
+import com.mikerspp.mtglibrary.ui.views.rememberViewState
 import com.mikerspp.mtglibrary.ui.CardRow
 import com.mikerspp.mtglibrary.ui.SwipeToDelete
 import com.mikerspp.mtglibrary.ui.appViewModel
@@ -77,6 +82,12 @@ fun CollectionScreen(onCard: (String) -> Unit) {
     var sortMenu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
+    val view = rememberViewState("library")
+    val items = remember(ui.cards) { ui.cards.map { CardItem(it.card.id, it.card, it.quantity) } }
+    val open: (CardItem) -> Unit = { item ->
+        Browse.ids = items.map { it.card.id }
+        onCard(item.card.id)
+    }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(Unit) {
@@ -100,6 +111,7 @@ fun CollectionScreen(onCard: (String) -> Unit) {
             TopAppBar(
                 title = { Text("Library") },
                 actions = {
+                    ViewMenu(view)
                     Box {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.Default.SwapVert, "Sort") }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -172,17 +184,18 @@ fun CollectionScreen(onCard: (String) -> Unit) {
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (ui.loaded && ui.cards.isEmpty()) {
-                Text(
-                    if (ui.totalCopies == 0) "No cards yet. Use Scan, or + to add by name." else "No cards match.",
-                    Modifier.padding(24.dp),
-                )
-            }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                items(ui.cards, key = { it.card.id }) { o ->
-                    SwipeToDelete(onDelete = { vm.remove(o) }) {
-                        CardRow(o.card, o.quantity, onClick = { onCard(o.card.id) })
-                    }
+            CardCollection(
+                items = items,
+                state = view,
+                onOpen = open,
+                emptyText = when {
+                    !ui.loaded -> null
+                    ui.totalCopies == 0 -> "No cards yet. Use Scan, or + to add by name."
+                    else -> "No cards match."
+                },
+            ) { item ->
+                SwipeToDelete(onDelete = { vm.remove(item.card.id, item.card.name) }) {
+                    CardRow(item.card, item.quantity, onClick = { open(item) })
                 }
             }
         }

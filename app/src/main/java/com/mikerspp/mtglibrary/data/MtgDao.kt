@@ -74,8 +74,25 @@ interface MtgDao {
     @Query("SELECT * FROM decks WHERE id = :id")
     fun deckFlow(id: Long): Flow<DeckEntity?>
 
+    @Query("SELECT * FROM decks WHERE id = :id")
+    suspend fun deck(id: Long): DeckEntity?
+
+    @Query("UPDATE decks SET commander1 = :c1, commander2 = :c2 WHERE id = :id")
+    suspend fun setCommanders(id: Long, c1: String?, c2: String?)
+
+    @Query("UPDATE decks SET format = :format WHERE id = :id")
+    suspend fun setFormat(id: Long, format: String)
+
+    @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
+    fun deckCardFlow(deckId: Long, oracleId: String): Flow<DeckCardEntity?>
+
+    @Query("SELECT id FROM cards")
+    suspend fun allCardIds(): List<String>
+
     @Query(
-        "SELECT d.id AS id, d.name AS name, " +
+        "SELECT d.id AS id, d.name AS name, d.format AS format, " +
+            "(SELECT c.colorIdentity FROM cards c WHERE c.oracleId = d.commander1 LIMIT 1) AS c1, " +
+            "(SELECT c.colorIdentity FROM cards c WHERE c.oracleId = d.commander2 LIMIT 1) AS c2, " +
             "COALESCE((SELECT SUM(dc.quantity) FROM deck_cards dc WHERE dc.deckId = d.id), 0) AS total, " +
             "COALESCE((SELECT SUM(MAX(dc.quantity - $OWNED_FOR_ORACLE, 0)) FROM deck_cards dc WHERE dc.deckId = d.id), 0) AS missing " +
             "FROM decks d ORDER BY d.name COLLATE NOCASE"

@@ -57,6 +57,15 @@ class Scryfall {
         }
     }
 
+    suspend fun printing(set: String, number: String): CardEntity? {
+        val (code, text) = call("$base/cards/${enc(set.lowercase())}/${enc(number)}")
+        return when (code) {
+            200 -> parseCard(JSONObject(text))
+            404 -> null
+            else -> throw IOException("Scryfall error $code")
+        }
+    }
+
     suspend fun autocomplete(query: String): List<String> {
         if (query.length < 2) return emptyList()
         val (code, text) = call("$base/cards/autocomplete?q=" + enc(query))
@@ -119,6 +128,7 @@ fun parseCard(o: JSONObject): CardEntity {
         cmc = o.optDouble("cmc", 0.0).let { if (it.isNaN()) 0.0 else it },
         typeLine = o.str("type_line") ?: front?.str("type_line") ?: "",
         colors = colors.sortedBy { "WUBRG".indexOf(it) }.joinToString(""),
+        colorIdentity = (o.optJSONArray("color_identity")?.strings() ?: emptyList()).sortedBy { "WUBRG".indexOf(it) }.joinToString(""),
         imageSmall = images?.str("small"),
         imageNormal = images?.str("normal"),
         priceEur = prices?.str("eur")?.toDoubleOrNull(),

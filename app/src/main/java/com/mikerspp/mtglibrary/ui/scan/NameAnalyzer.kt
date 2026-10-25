@@ -21,9 +21,15 @@ object Guide {
     val nameBottom = top + height * 0.15f
     val nameLeft = LEFT
     val nameRight = LEFT + (RIGHT - LEFT) * 0.8f
+    val setTop = top + height * 0.89f
+    val setBottom = top + height + 0.03f
+    val setLeft = LEFT - 0.02f
+    val setRight = LEFT + (RIGHT - LEFT) * 0.6f
 }
 
-class NameAnalyzer(private val onResult: (String?) -> Unit) : ImageAnalysis.Analyzer {
+data class ScanRead(val name: String?, val set: String?, val number: String?)
+
+class NameAnalyzer(private val onResult: (ScanRead?) -> Unit) : ImageAnalysis.Analyzer {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     @OptIn(ExperimentalGetImage::class)
@@ -38,7 +44,7 @@ class NameAnalyzer(private val onResult: (String?) -> Unit) : ImageAnalysis.Anal
         val w = (if (upright) proxy.width else proxy.height).toFloat()
         val h = (if (upright) proxy.height else proxy.width).toFloat()
         recognizer.process(InputImage.fromMediaImage(media, rotation))
-            .addOnSuccessListener { onResult(extractName(it, w, h)) }
+            .addOnSuccessListener { onResult(read(it, w, h)) }
             .addOnFailureListener { onResult(null) }
             .addOnCompleteListener { proxy.close() }
     }
@@ -46,8 +52,21 @@ class NameAnalyzer(private val onResult: (String?) -> Unit) : ImageAnalysis.Anal
     fun close() = recognizer.close()
 }
 
-private fun extractName(result: Text, w: Float, h: Float): String? {
-    val words = result.textBlocks.flatMap { it.lines }.flatMap { it.elements }.mapNotNull { el ->
+private fun read(result: Text, w: Float, h: Float): ScanRead {
+    val lines = result.textBlocks.flatMap { it.lines }
+    val name = extractName(lines.flatMap { it.elements }, w, h)
+    val setLines = lines.filter { line ->
+        val box = line.boundingBox ?: return@filter false
+        val cx = box.exactCenterX() / w
+        val cy = box.exactCenterY() / h
+        cy in Guide.setTop..Guide.setBottom && box.left / w < Guide.setRight && cx > Guide.setLeft
+    }.sortedBy { it.boundingBox?.top ?: 0 }.map { it.text }
+    val printing = parseCollectorLine(setLines)
+    return ScanRead(name, printing?.first, printing?.second)
+}
+
+private fun extractName(elements: List<Text.Element>, w: Float, h: Float): String? {
+    val words = elements.mapNotNull { el ->
         val box = el.boundingBox ?: return@mapNotNull null
         val cx = box.exactCenterX() / w
         val cy = box.exactCenterY() / h
@@ -66,20 +85,16 @@ private fun clean(raw: String): String? {
     return if (t.count { it.isLetter() } >= 3) t else null
 }
 
-fun similarity(a: String, b: String): Double {
-    val x = a.lowercase()
-    val y = b.lowercase()
-    if (x == y) return 1.0
-    if (x.isEmpty() || y.isEmpty()) return 0.0
-    val d = IntArray(y.length + 1) { it }
-    for (i in 1..x.length) {
-        var prev = d[0]
-        d[0] = i
-        for (j in 1..y.length) {
-            val tmp = d[j]
-            d[j] = minOf(d[j] + 1, d[j - 1] + 1, prev + if (x[i - 1] == y[j - 1]) 0 else 1)
-            prev = tmp
-        }
-    }
-    return 1.0 - d[y.length].toDouble() / maxOf(x.length, y.length)
+private val SET_LANG = Regex("\\b([A-Z0-9]{3,5})\\s*[•·*.,+\\-]?\\s*(EN|ES|FR|DE|IT|PT|JP|JA|KO|RU|CS|CT|PH)\\b")
+private val NUMBER_SLASH = Regex("\\b(\\d{1,4})\\s*/\\s*\\d{1,4}\\b")
+private val NUMBER_PLAIN = Regex("\\b(\\d{1,4})\\b")
+
+internal fun parseCollectorLine(lines: List<String>): Pair<String, String>? {
+    if (lines.isEmpty()) return null
+    val text = lines.joinToString(" ").uppercase()
+    val setMatch = SET_LANG.findAll(text).firstOrNull { m -> m.groupValues[1].any { it.isLetter() } } ?: return null
+    val set = setMatch.groupValues[1]
+    val withoutSet = text.removeRange(setMatch.range)
+    val number = (NUMBER_SLASH.find(withoutSet) ?: NUMBER_PLAIN.find(withoutSet))?.groupValues?.get(1) ?: return null
+    return set.lowercase() to number.trimStart('0').ifEmpty { "0" }
 }

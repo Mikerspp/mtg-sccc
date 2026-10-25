@@ -68,7 +68,7 @@ import com.mikerspp.mtglibrary.data.DeckSummary
 import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.ui.CardThumb
-import com.mikerspp.mtglibrary.ui.NameDialog
+import com.mikerspp.mtglibrary.ui.NewDeckDialog
 import com.mikerspp.mtglibrary.ui.appViewModel
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.launch
@@ -188,9 +188,9 @@ fun ScanScreen(initialDeckId: Long? = null, onCard: (String) -> Unit, onBack: ((
         AddByNameDialog(onDismiss = { addDialog = false }, addToLibrary = false, onAdded = { vm.manual(it) })
     }
     if (newDeck) {
-        NameDialog("New deck", "", onDismiss = { newDeck = false }) { name ->
+        NewDeckDialog(onDismiss = { newDeck = false }) { name, commander ->
             scope.launch {
-                val id = repo.createDeck(name)
+                val id = repo.createDeck(name, commander)
                 vm.setTarget(id)
                 newDeck = false
             }
@@ -262,7 +262,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                             .padding(horizontal = 12.dp)
                     ) {
                         Text(pending.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${pending.setCode.uppercase()} · ${euro(pending.priceEur)}", style = MaterialTheme.typography.bodySmall)
+                        Text("${pending.setCode.uppercase()} #${pending.collectorNumber} · ${euro(pending.priceEur)}", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = { vm.skip() }) { Text("Skip") }
                     Button(onClick = { vm.confirm() }) { Text(if (toDeck) "Add to deck" else "Add") }
@@ -278,7 +278,8 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             Text(last.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                if (toDeck) "In deck ×${vm.lastInDeck} · Own ${vm.lastOwned}" else "Own ${vm.lastOwned} · ${euro(last.priceEur)}",
+                                "${last.setCode.uppercase()} #${last.collectorNumber} · " +
+                                    if (toDeck) "In deck ×${vm.lastInDeck} · Own ${vm.lastOwned}" else "Own ${vm.lastOwned} · ${euro(last.priceEur)}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -298,7 +299,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                     }
                 }
                 else -> Text(
-                    if (toDeck) "Scanning into a deck. Owned cards won't be duplicated." else "Fit the card in the frame. Keep the name inside the yellow strip.",
+                    if (toDeck) "Scanning into a deck. Owned cards won't be duplicated." else "Fit the card in the frame. Name in the yellow strip, set code in the blue one.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )

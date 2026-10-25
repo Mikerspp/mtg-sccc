@@ -9,6 +9,7 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.mikerspp.mtglibrary.data.AppDatabase
+import com.mikerspp.mtglibrary.data.MIGRATION_1_2
 import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.Scryfall
 import com.mikerspp.mtglibrary.data.USER_AGENT
@@ -16,7 +17,9 @@ import okhttp3.OkHttpClient
 
 class App : Application(), SingletonImageLoader.Factory {
     val repo: Repository by lazy {
-        val db = Room.databaseBuilder(this, AppDatabase::class.java, "mtg.db").build()
+        val db = Room.databaseBuilder(this, AppDatabase::class.java, "mtg.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
         Repository(db, Scryfall())
     }
 

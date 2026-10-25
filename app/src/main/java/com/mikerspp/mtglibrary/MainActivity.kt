@@ -2,6 +2,7 @@
 
 package com.mikerspp.mtglibrary
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,9 +21,11 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -32,6 +35,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mikerspp.mtglibrary.ui.AppTheme
+import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.card.CardScreen
 import com.mikerspp.mtglibrary.ui.collection.CollectionScreen
 import com.mikerspp.mtglibrary.ui.decks.DeckScreen
@@ -65,6 +69,23 @@ private fun AppNav() {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("backfill_v2", false)) {
+            try {
+                context.repo.refreshAllCards()
+                prefs.edit().putBoolean("backfill_v2", true).apply()
+            } catch (e: Exception) {
+                Unit
+            }
+        }
+    }
+    val openSingle: (String) -> Unit = {
+        Browse.ids = listOf(it)
+        nav.navigate("card/$it")
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -94,21 +115,31 @@ private fun AppNav() {
                 CollectionScreen(onCard = { nav.navigate("card/$it") })
             }
             composable("scan") {
-                ScanScreen(onCard = { nav.navigate("card/$it") })
+                ScanScreen(onCard = openSingle)
             }
             composable("scan/{deckId}", arguments = listOf(navArgument("deckId") { type = NavType.LongType })) { e ->
                 ScanScreen(
                     initialDeckId = e.arguments?.getLong("deckId"),
-                    onCard = { nav.navigate("card/$it") },
+                    onCard = openSingle,
                     onBack = { nav.popBackStack() },
                 )
             }
             composable("decks") {
                 DecksScreen(onDeck = { nav.navigate("deck/$it") })
             }
-            composable("card/{id}") { e ->
+            composable(
+                "card/{id}?deck={deck}",
+                arguments = listOf(
+                    navArgument("id") { type = NavType.StringType },
+                    navArgument("deck") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                ),
+            ) { e ->
                 CardScreen(
                     initialId = e.arguments?.getString("id").orEmpty(),
+                    deckId = e.arguments?.getLong("deck")?.takeIf { it >= 0 },
                     onBack = { nav.popBackStack() },
                     onDeck = { nav.navigate("deck/$it") },
                 )
@@ -117,7 +148,7 @@ private fun AppNav() {
                 DeckScreen(
                     deckId = e.arguments?.getLong("id") ?: 0L,
                     onBack = { nav.popBackStack() },
-                    onCard = { nav.navigate("card/$it") },
+                    onCard = { nav.navigate("card/$it?deck=${e.arguments?.getLong("id") ?: 0L}") },
                     onScan = { nav.navigate("scan/${e.arguments?.getLong("id") ?: 0L}") },
                 )
             }

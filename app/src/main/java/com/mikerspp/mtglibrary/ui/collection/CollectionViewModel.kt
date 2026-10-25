@@ -70,9 +70,9 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
 
     fun update(change: (Filters) -> Filters) = filters.update(change)
 
-    fun remove(card: OwnedCard) {
+    fun remove(cardId: String, name: String) {
         viewModelScope.launch {
-            repo.removeEntry(card.card.id)?.let { removals.emit(Removed(card.card.name, it)) }
+            repo.removeEntry(cardId)?.let { removals.emit(Removed(name, it)) }
         }
     }
 
