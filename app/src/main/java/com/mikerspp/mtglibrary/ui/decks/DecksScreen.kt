@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
@@ -114,7 +115,7 @@ fun DecksScreen(onDeck: (Long) -> Unit) {
 }
 
 @Composable
-fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit) {
+fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onScan: () -> Unit) {
     val repo = LocalContext.current.repo
     val scope = rememberCoroutineScope()
     val deck by remember { repo.deckFlow(deckId) }.collectAsStateWithLifecycle(null)
@@ -140,6 +141,7 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
+                    IconButton(onClick = onScan) { Icon(Icons.Default.CameraAlt, "Scan into this deck") }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Rename") }, onClick = {

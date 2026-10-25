@@ -135,7 +135,7 @@ fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun AddByNameDialog(onDismiss: () -> Unit, onAdded: (CardEntity) -> Unit = {}) {
+fun AddByNameDialog(onDismiss: () -> Unit, addToLibrary: Boolean = true, onAdded: (CardEntity) -> Unit = {}) {
     val repo = LocalContext.current.repo
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
@@ -180,7 +180,7 @@ fun AddByNameDialog(onDismiss: () -> Unit, onAdded: (CardEntity) -> Unit = {}) {
                                     scope.launch {
                                         status = "Adding…"
                                         status = try {
-                                            val card = repo.addByName(name)
+                                            val card = if (addToLibrary) repo.addByName(name) else repo.lookupByName(name)
                                             if (card == null) {
                                                 "Not found"
                                             } else {

@@ -97,10 +97,15 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         dao.deleteDeck(id)
     }
 
-    suspend fun addToDeck(deckId: Long, card: CardEntity, n: Int = 1) = db.withTransaction {
+    suspend fun addToDeck(deckId: Long, card: CardEntity, n: Int = 1): Int = db.withTransaction {
         val dc = dao.deckCard(deckId, card.oracleId)
-        dao.upsertDeckCard(DeckCardEntity(deckId, card.oracleId, dc?.cardId ?: card.id, (dc?.quantity ?: 0) + n))
+        val q = (dc?.quantity ?: 0) + n
+        if (q <= 0) dao.deleteDeckCard(deckId, card.oracleId)
+        else dao.upsertDeckCard(DeckCardEntity(deckId, card.oracleId, dc?.cardId ?: card.id, q))
+        maxOf(q, 0)
     }
+
+    suspend fun ownedCopies(oracleId: String): Int = dao.ownedCountNow(oracleId)
 
     suspend fun setDeckQuantity(deckId: Long, oracleId: String, cardId: String, q: Int) {
         if (q <= 0) dao.deleteDeckCard(deckId, oracleId)

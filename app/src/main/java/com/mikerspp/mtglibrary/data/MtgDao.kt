@@ -56,6 +56,9 @@ interface MtgDao {
     @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = :oracleId")
     fun ownedCount(oracleId: String): Flow<Int>
 
+    @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = :oracleId")
+    suspend fun ownedCountNow(oracleId: String): Int
+
     @Insert
     suspend fun insertDeck(deck: DeckEntity): Long
 

@@ -96,6 +96,13 @@ private fun AppNav() {
             composable("scan") {
                 ScanScreen(onCard = { nav.navigate("card/$it") })
             }
+            composable("scan/{deckId}", arguments = listOf(navArgument("deckId") { type = NavType.LongType })) { e ->
+                ScanScreen(
+                    initialDeckId = e.arguments?.getLong("deckId"),
+                    onCard = { nav.navigate("card/$it") },
+                    onBack = { nav.popBackStack() },
+                )
+            }
             composable("decks") {
                 DecksScreen(onDeck = { nav.navigate("deck/$it") })
             }
@@ -111,6 +118,7 @@ private fun AppNav() {
                     deckId = e.arguments?.getLong("id") ?: 0L,
                     onBack = { nav.popBackStack() },
                     onCard = { nav.navigate("card/$it") },
+                    onScan = { nav.navigate("scan/${e.arguments?.getLong("id") ?: 0L}") },
                 )
             }
         }
