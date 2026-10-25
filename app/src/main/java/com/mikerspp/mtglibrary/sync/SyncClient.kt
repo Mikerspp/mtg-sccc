@@ -148,7 +148,10 @@ class SyncClient(private val context: Context, private val repo: Repository) {
                 val reconnected = failures > 0 || !live
                 failures = 0
                 live = true
-                if (seq < serverSeq) serverSeq = 0L
+                if (seq < serverSeq) {
+                    serverSeq = 0L
+                    lastPush = -1L
+                }
                 if (reconnected || seq > serverSeq) sync(manual = false)
             }
             live = false
