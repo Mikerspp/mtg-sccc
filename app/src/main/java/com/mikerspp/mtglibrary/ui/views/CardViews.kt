@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +80,17 @@ data class CardItem(
     val quantity: Int,
     val warn: Boolean = false,
     val dim: Boolean = false,
+    val foil: Int = 0,
+)
+
+private val FOIL_SHEEN = Brush.linearGradient(
+    listOf(
+        Color(0x33FF6EC7),
+        Color(0x33FFE066),
+        Color(0x3366FFB3),
+        Color(0x3366B3FF),
+        Color(0x33C78BFF),
+    )
 )
 
 class ViewState(private val prefs: SharedPreferences, private val scope: String) {
@@ -293,6 +305,27 @@ fun CardTile(item: CardItem, modifier: Modifier, onOpen: (CardItem) -> Unit) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+        if (item.foil > 0) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(FOIL_SHEEN)
+            )
+            Surface(
+                color = Color.Black.copy(alpha = 0.72f),
+                contentColor = Color(0xFFFFE066),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp),
+            ) {
+                Text(
+                    if (item.foil == item.quantity) "✦ foil" else "✦ ${item.foil}",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
         if (item.quantity != 1) {
             Surface(

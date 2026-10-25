@@ -148,6 +148,8 @@ fun ScanScreen(initialDeckId: Long? = null, onCard: (String) -> Unit, onBack: ((
                 )
                 Spacer(Modifier.width(8.dp))
                 FilterChip(selected = vm.bulk, onClick = { vm.setBulkMode(!vm.bulk) }, label = { Text("Bulk") })
+                Spacer(Modifier.width(6.dp))
+                FilterChip(selected = vm.foil, onClick = { vm.foil = !vm.foil }, label = { Text("✦ Foil") })
             }
             Box(
                 Modifier
@@ -278,7 +280,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                         Column(Modifier.padding(horizontal = 12.dp)) {
                             Text(last.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${last.setCode.uppercase()} #${last.collectorNumber} · " +
+                                (if (vm.lastFoil) "✦ " else "") + "${last.setCode.uppercase()} #${last.collectorNumber} · " +
                                     if (toDeck) "In deck ×${vm.lastInDeck} · Own ${vm.lastOwned}" else "Own ${vm.lastOwned} · ${euro(last.priceEur)}",
                                 style = MaterialTheme.typography.bodySmall,
                             )

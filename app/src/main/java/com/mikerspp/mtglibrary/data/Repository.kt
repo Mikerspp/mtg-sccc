@@ -61,19 +61,24 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         return card
     }
 
-    suspend fun quantity(cardId: String) = dao.entry(cardId)?.quantity ?: 0
-
-    suspend fun add(cardId: String, n: Int = 1, chosen: Boolean = false): Int = db.withTransaction {
+    suspend fun add(cardId: String, n: Int = 1, chosen: Boolean = false, foil: Boolean = false): Int = db.withTransaction {
         val e = dao.entry(cardId)
-        val q = (e?.quantity ?: 0) + n
-        if (q <= 0) {
+        val normal = maxOf((e?.quantity ?: 0) + if (foil) 0 else n, 0)
+        val foils = maxOf((e?.foilQuantity ?: 0) + if (foil) n else 0, 0)
+        if (normal + foils == 0) {
             dao.deleteEntry(cardId)
         } else {
             dao.upsertEntry(
-                EntryEntity(cardId, q, (e?.printingChosen ?: false) || chosen, e?.addedAt ?: System.currentTimeMillis())
+                EntryEntity(
+                    cardId = cardId,
+                    quantity = normal,
+                    printingChosen = (e?.printingChosen ?: false) || chosen,
+                    addedAt = e?.addedAt ?: System.currentTimeMillis(),
+                    foilQuantity = foils,
+                )
             )
         }
-        maxOf(q, 0)
+        normal + foils
     }
 
     suspend fun removeEntry(cardId: String): EntryEntity? = db.withTransaction {
@@ -84,9 +89,10 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     suspend fun restoreEntry(entry: EntryEntity) = dao.upsertEntry(entry)
 
-    suspend fun setQuantity(cardId: String, q: Int) {
-        val current = quantity(cardId)
-        if (q != current) add(cardId, q - current)
+    suspend fun setQuantity(cardId: String, q: Int, foil: Boolean = false) {
+        val e = dao.entry(cardId)
+        val current = if (foil) e?.foilQuantity ?: 0 else e?.quantity ?: 0
+        if (q != current) add(cardId, q - current, foil = foil)
     }
 
     suspend fun changePrinting(fromId: String, to: CardEntity) = db.withTransaction {
@@ -98,7 +104,15 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         }
         val existing = dao.entry(to.id)
         dao.deleteEntry(fromId)
-        dao.upsertEntry(EntryEntity(to.id, from.quantity + (existing?.quantity ?: 0), true, from.addedAt))
+        dao.upsertEntry(
+            EntryEntity(
+                cardId = to.id,
+                quantity = from.quantity + (existing?.quantity ?: 0),
+                printingChosen = true,
+                addedAt = from.addedAt,
+                foilQuantity = from.foilQuantity + (existing?.foilQuantity ?: 0),
+            )
+        )
     }
 
     suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
@@ -176,12 +190,20 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         withContext(Dispatchers.IO) {
             val out = resolver.openOutputStream(uri) ?: error("Cannot write file")
             out.bufferedWriter().use { w ->
-                w.write("name,set,collector_number,quantity,scryfall_id,price_eur\n")
+                w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
                 list.forEach { o ->
                     val c = o.card
-                    val fields = listOf(c.name, c.setCode, c.collectorNumber, o.quantity.toString(), c.id, c.priceEur?.toString() ?: "")
-                    w.write(fields.joinToString(",") { Csv.escape(it) })
-                    w.write("\n")
+                    fun row(count: Int, foil: Boolean, price: Double?) {
+                        if (count <= 0) return
+                        val fields = listOf(
+                            c.name, c.setCode, c.collectorNumber, count.toString(),
+                            if (foil) "foil" else "", c.id, price?.toString() ?: "",
+                        )
+                        w.write(fields.joinToString(",") { Csv.escape(it) })
+                        w.write("\n")
+                    }
+                    row(o.quantity, false, c.priceEur)
+                    row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
                 }
             }
         }
@@ -221,7 +243,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 if (card == null) {
                     failed++
                 } else {
-                    add(card.id, r.quantity, chosen = r.id != null || r.number != null)
+                    add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil)
                     ok++
                 }
             }

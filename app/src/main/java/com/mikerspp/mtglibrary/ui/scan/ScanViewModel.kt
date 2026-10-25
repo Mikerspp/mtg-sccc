@@ -13,7 +13,7 @@ import com.mikerspp.mtglibrary.data.similarity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
-private data class ScanAction(val card: CardEntity, val library: Int, val deckId: Long?, val counted: Boolean)
+private data class ScanAction(val card: CardEntity, val library: Int, val deckId: Long?, val counted: Boolean, val foil: Boolean)
 
 class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewModel() {
     var deckId by mutableStateOf(initialDeck)
@@ -21,6 +21,9 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
     var bulk by mutableStateOf(true)
         private set
     var sound by mutableStateOf(true)
+    var foil by mutableStateOf(false)
+    var lastFoil by mutableStateOf(false)
+        private set
     var status by mutableStateOf("Ready")
         private set
     var pending by mutableStateOf<CardEntity?>(null)
@@ -136,26 +139,28 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
     private suspend fun apply(card: CardEntity, exact: Boolean): String {
         val deck = deckId
         val owned = repo.ownedCopies(card.oracleId)
-        val label = if (exact) " (${printingLabel(card)})" else ""
+        val isFoil = foil
+        val label = (if (exact) " (${printingLabel(card)})" else "") + if (isFoil) " ✦ foil" else ""
         val message: String
         val library: Int
         if (deck == null) {
-            repo.add(card.id, chosen = exact)
+            repo.add(card.id, chosen = exact, foil = isFoil)
             library = 1
             lastWasOwned = false
             message = "Added ${card.name}$label"
         } else {
             library = if (owned == 0) 1 else 0
-            if (library == 1) repo.add(card.id, chosen = exact)
+            if (library == 1) repo.add(card.id, chosen = exact, foil = isFoil)
             lastInDeck = repo.addToDeck(deck, card)
             lastWasOwned = owned > 0
             message = if (owned > 0) "Added ${card.name} to deck. Already owned." else "Added ${card.name}$label to deck and library"
         }
-        history.addLast(ScanAction(card, library, deck, counted = true))
+        history.addLast(ScanAction(card, library, deck, counted = true, foil = isFoil))
         canUndo = true
         sessionCount++
         last = card
         lastExact = exact
+        lastFoil = isFoil && library > 0
         lastOwned = owned + library
         return message
     }
@@ -184,11 +189,13 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
     fun libraryCopy() {
         val card = last ?: return
         viewModelScope.launch {
-            repo.add(card.id, chosen = lastExact)
-            history.addLast(ScanAction(card, 1, null, counted = false))
+            val isFoil = foil
+            repo.add(card.id, chosen = lastExact, foil = isFoil)
+            history.addLast(ScanAction(card, 1, null, counted = false, foil = isFoil))
             canUndo = true
+            lastFoil = isFoil
             lastOwned = repo.ownedCopies(card.oracleId)
-            status = "Added a library copy of ${card.name}"
+            status = "Added a library copy of ${card.name}" + if (isFoil) " ✦ foil" else ""
         }
     }
 
@@ -203,7 +210,7 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
         val action = history.removeLastOrNull() ?: return
         canUndo = history.isNotEmpty()
         viewModelScope.launch {
-            if (action.library > 0) repo.add(action.card.id, -action.library)
+            if (action.library > 0) repo.add(action.card.id, -action.library, foil = action.foil)
             val deck = action.deckId
             if (deck != null) {
                 val q = repo.addToDeck(deck, action.card, -1)

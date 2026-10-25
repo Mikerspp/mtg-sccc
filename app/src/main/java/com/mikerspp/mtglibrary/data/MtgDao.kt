@@ -7,7 +7,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 private const val OWNED_FOR_ORACLE =
-    "(SELECT COALESCE(SUM(e.quantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId)"
+    "(SELECT COALESCE(SUM(e.quantity + e.foilQuantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId)"
 
 @Dao
 interface MtgDao {
@@ -22,20 +22,20 @@ interface MtgDao {
 
     @Query(
         "SELECT cards.* FROM cards JOIN entries ON entries.cardId = cards.id " +
-            "WHERE cards.name = :name COLLATE NOCASE ORDER BY entries.quantity DESC LIMIT 1"
+            "WHERE cards.name = :name COLLATE NOCASE ORDER BY (entries.quantity + entries.foilQuantity) DESC LIMIT 1"
     )
     suspend fun ownedByName(name: String): CardEntity?
 
     @Query(
         "SELECT cards.* FROM cards JOIN entries ON entries.cardId = cards.id " +
-            "WHERE cards.oracleId = :oracleId ORDER BY entries.quantity DESC LIMIT 1"
+            "WHERE cards.oracleId = :oracleId ORDER BY (entries.quantity + entries.foilQuantity) DESC LIMIT 1"
     )
     suspend fun ownedByOracle(oracleId: String): CardEntity?
 
-    @Query("SELECT cards.*, entries.quantity, entries.printingChosen, entries.addedAt FROM entries JOIN cards ON cards.id = entries.cardId")
+    @Query("SELECT cards.*, entries.quantity, entries.foilQuantity, entries.printingChosen, entries.addedAt FROM entries JOIN cards ON cards.id = entries.cardId")
     fun owned(): Flow<List<OwnedCard>>
 
-    @Query("SELECT cards.*, entries.quantity, entries.printingChosen, entries.addedAt FROM entries JOIN cards ON cards.id = entries.cardId")
+    @Query("SELECT cards.*, entries.quantity, entries.foilQuantity, entries.printingChosen, entries.addedAt FROM entries JOIN cards ON cards.id = entries.cardId")
     suspend fun ownedList(): List<OwnedCard>
 
     @Query("SELECT cardId FROM entries")
@@ -53,10 +53,10 @@ interface MtgDao {
     @Query("DELETE FROM entries WHERE cardId = :id")
     suspend fun deleteEntry(id: String)
 
-    @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = :oracleId")
+    @Query("SELECT COALESCE(SUM(e.quantity + e.foilQuantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = :oracleId")
     fun ownedCount(oracleId: String): Flow<Int>
 
-    @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = :oracleId")
+    @Query("SELECT COALESCE(SUM(e.quantity + e.foilQuantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = :oracleId")
     suspend fun ownedCountNow(oracleId: String): Int
 
     @Insert
@@ -102,7 +102,7 @@ interface MtgDao {
     @Query(
         "SELECT cards.*, dc.quantity AS quantity, $OWNED_FOR_ORACLE AS owned " +
             "FROM deck_cards dc JOIN cards ON cards.id = COALESCE(" +
-            "(SELECT e.cardId FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId ORDER BY e.quantity DESC LIMIT 1), " +
+            "(SELECT e.cardId FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId ORDER BY (e.quantity + e.foilQuantity) DESC LIMIT 1), " +
             "dc.cardId) WHERE dc.deckId = :deckId " +
             "ORDER BY cards.cmc, cards.name"
     )

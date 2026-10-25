@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -20,5 +20,11 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("ALTER TABLE decks ADD COLUMN format TEXT NOT NULL DEFAULT 'normal'")
         db.execSQL("ALTER TABLE decks ADD COLUMN commander1 TEXT")
         db.execSQL("ALTER TABLE decks ADD COLUMN commander2 TEXT")
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE entries ADD COLUMN foilQuantity INTEGER NOT NULL DEFAULT 0")
     }
 }

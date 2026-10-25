@@ -144,7 +144,9 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    val qty = entry?.quantity ?: 0
+    val normal = entry?.quantity ?: 0
+    val foils = entry?.foilQuantity ?: 0
+    val qty = normal + foils
 
     Column(
         Modifier
@@ -198,11 +200,18 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
 
+        Text("In library", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         Stepper(
-            label = "In library",
-            value = qty,
-            onMinus = { scope.launch { repo.setQuantity(c.id, qty - 1) } },
+            label = "Normal",
+            value = normal,
+            onMinus = { scope.launch { repo.setQuantity(c.id, normal - 1) } },
             onPlus = { scope.launch { repo.add(c.id) } },
+        )
+        Stepper(
+            label = "✦ Foil",
+            value = foils,
+            onMinus = { scope.launch { repo.setQuantity(c.id, foils - 1, foil = true) } },
+            onPlus = { scope.launch { repo.add(c.id, foil = true) } },
         )
         if (ownedAll > qty) {
             Text("$ownedAll copies across all printings", style = MaterialTheme.typography.bodySmall)
@@ -255,7 +264,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
             onDismiss = { confirmRemove = false },
         ) {
             scope.launch {
-                repo.setQuantity(c.id, 0)
+                repo.removeEntry(c.id)
                 confirmRemove = false
             }
         }

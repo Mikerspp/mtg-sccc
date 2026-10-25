@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.DeckLine
 import com.mikerspp.mtglibrary.data.isCommander
+import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.CardThumb
@@ -343,7 +344,7 @@ private fun AddOwnedDialog(onDismiss: () -> Unit, onPick: (CardEntity) -> Unit) 
     val context = LocalContext.current
     val owned by remember { context.repo.owned }.collectAsStateWithLifecycle(emptyList())
     var query by remember { mutableStateOf("") }
-    val counts = remember(owned) { owned.groupBy { it.card.oracleId }.mapValues { (_, v) -> v.sumOf { it.quantity } } }
+    val counts = remember(owned) { owned.groupBy { it.card.oracleId }.mapValues { (_, v) -> v.sumOf { it.total } } }
     val matches = remember(owned, query) {
         val q = query.trim()
         owned.asSequence()

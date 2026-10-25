@@ -60,7 +60,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
+import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.ui.Browse
+import com.mikerspp.mtglibrary.ui.ThemeDialog
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.CardItem
 import com.mikerspp.mtglibrary.ui.views.ViewMenu
@@ -82,8 +84,9 @@ fun CollectionScreen(onCard: (String) -> Unit) {
     var sortMenu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
+    var themeDialog by remember { mutableStateOf(false) }
     val view = rememberViewState("library")
-    val items = remember(ui.cards) { ui.cards.map { CardItem(it.card.id, it.card, it.quantity) } }
+    val items = remember(ui.cards) { ui.cards.map { CardItem(it.card.id, it.card, it.total, foil = it.foilQuantity) } }
     val open: (CardItem) -> Unit = { item ->
         Browse.ids = items.map { it.card.id }
         onCard(item.card.id)
@@ -142,6 +145,10 @@ fun CollectionScreen(onCard: (String) -> Unit) {
                                 menu = false
                                 importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
                             })
+                            DropdownMenuItem(text = { Text("Theme") }, onClick = {
+                                menu = false
+                                themeDialog = true
+                            })
                         }
                     }
                 },
@@ -195,7 +202,7 @@ fun CollectionScreen(onCard: (String) -> Unit) {
                 },
             ) { item ->
                 SwipeToDelete(onDelete = { vm.remove(item.card.id, item.card.name) }) {
-                    CardRow(item.card, item.quantity, onClick = { open(item) })
+                    CardRow(item.card, item.quantity, item.foil, onClick = { open(item) })
                 }
             }
         }
@@ -203,6 +210,7 @@ fun CollectionScreen(onCard: (String) -> Unit) {
 
     if (sheet) FilterSheet(filters, ui.sets, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
     if (addDialog) AddByNameDialog(onDismiss = { addDialog = false })
+    if (themeDialog) ThemeDialog(onDismiss = { themeDialog = false })
 }
 
 @Composable
@@ -276,6 +284,15 @@ private fun FilterSheet(
             ) {
                 Text("Printing not confirmed only", Modifier.weight(1f))
                 Switch(checked = f.unconfirmed, onCheckedChange = { onChange(f.copy(unconfirmed = it)) })
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Foils only", Modifier.weight(1f))
+                Switch(checked = f.foilOnly, onCheckedChange = { onChange(f.copy(foilOnly = it)) })
             }
             TextButton(onClick = { onChange(Filters(query = f.query, sort = f.sort)) }) { Text("Clear filters") }
         }

@@ -36,7 +36,10 @@ data class EntryEntity(
     val quantity: Int,
     val printingChosen: Boolean,
     val addedAt: Long,
+    val foilQuantity: Int = 0,
 )
+
+val EntryEntity.total: Int get() = quantity + foilQuantity
 
 @Entity(tableName = "decks")
 data class DeckEntity(
@@ -61,9 +64,15 @@ data class DeckCardEntity(
 data class OwnedCard(
     @Embedded val card: CardEntity,
     val quantity: Int,
+    val foilQuantity: Int,
     val printingChosen: Boolean,
     val addedAt: Long,
 )
+
+val OwnedCard.total: Int get() = quantity + foilQuantity
+
+val OwnedCard.value: Double
+    get() = quantity * (card.priceEur ?: 0.0) + foilQuantity * (card.priceEurFoil ?: card.priceEur ?: 0.0)
 
 data class DeckLine(
     @Embedded val card: CardEntity,

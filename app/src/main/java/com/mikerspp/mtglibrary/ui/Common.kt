@@ -75,6 +75,7 @@ private val MANA_COLORS = mapOf(
     'G' to Color(0xFF2E8B57),
 )
 private val COLORLESS = Color(0xFF9E9E9E)
+val FOIL_GOLD = Color(0xFFC9A227)
 
 fun manaColors(colors: String): List<Color> = colors.mapNotNull { MANA_COLORS[it] }.ifEmpty { listOf(COLORLESS) }
 
@@ -108,7 +109,7 @@ fun CardThumb(url: String?, width: Dp = 40.dp) {
 }
 
 @Composable
-fun CardRow(card: CardEntity, quantity: Int, onClick: () -> Unit) {
+fun CardRow(card: CardEntity, quantity: Int, foil: Int = 0, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier
             .background(MaterialTheme.colorScheme.surface)
@@ -126,7 +127,12 @@ fun CardRow(card: CardEntity, quantity: Int, onClick: () -> Unit) {
         },
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
-                Text("×$quantity", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (foil > 0) {
+                        Text("✦$foil ", style = MaterialTheme.typography.labelLarge, color = FOIL_GOLD)
+                    }
+                    Text("×$quantity", style = MaterialTheme.typography.titleMedium)
+                }
                 Text(euro(card.priceEur), style = MaterialTheme.typography.bodySmall)
             }
         },

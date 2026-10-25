@@ -5,6 +5,7 @@ package com.mikerspp.mtglibrary
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,6 +37,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mikerspp.mtglibrary.ui.AppTheme
 import com.mikerspp.mtglibrary.ui.Browse
+import com.mikerspp.mtglibrary.ui.isDark
 import com.mikerspp.mtglibrary.ui.card.CardScreen
 import com.mikerspp.mtglibrary.ui.collection.CollectionScreen
 import com.mikerspp.mtglibrary.ui.decks.DeckScreen
@@ -46,7 +48,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AppTheme { AppNav() } }
+        setContent {
+            val mode = themeState.mode
+            val dark = isDark(mode)
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+                )
+            }
+            AppTheme(mode) { AppNav() }
+        }
     }
 }
 

@@ -12,7 +12,9 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Swipe left/right on a card page to move through the list.
 - Decks built from owned cards. Shows what you're missing.
 - Commander decks: commander color tint, off-color flags, 100-card count, singleton check, partner.
-- CSV export and import.
+- Foil tracked per copy (normal and foil counts, foil prices). Foil toggle when scanning.
+- Theme: System, Light, Dark, Black (AMOLED).
+- CSV export and import, with foil column.
 
 ## Install
 Every push to `main` builds an APK on GitHub Actions and publishes it under Releases.

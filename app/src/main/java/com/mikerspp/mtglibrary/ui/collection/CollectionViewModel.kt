@@ -9,6 +9,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mikerspp.mtglibrary.data.EntryEntity
 import com.mikerspp.mtglibrary.data.OwnedCard
+import com.mikerspp.mtglibrary.data.total
+import com.mikerspp.mtglibrary.data.value
 import com.mikerspp.mtglibrary.data.Repository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,10 +40,11 @@ data class Filters(
     val mana: Int? = null,
     val set: String? = null,
     val unconfirmed: Boolean = false,
+    val foilOnly: Boolean = false,
     val sort: Sort = Sort.NAME,
 ) {
     val activeCount: Int
-        get() = listOf(colors.isNotEmpty(), types.isNotEmpty(), mana != null, set != null, unconfirmed).count { it }
+        get() = listOf(colors.isNotEmpty(), types.isNotEmpty(), mana != null, set != null, unconfirmed, foilOnly).count { it }
 }
 
 data class Removed(val name: String, val entry: EntryEntity)
@@ -118,7 +121,8 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
                 (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
                 (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
                 (f.set == null || c.setCode == f.set) &&
-                (!f.unconfirmed || !o.printingChosen)
+                (!f.unconfirmed || !o.printingChosen) &&
+                (!f.foilOnly || o.foilQuantity > 0)
         }
         val sorted = when (f.sort) {
             Sort.NAME -> list.sortedBy { it.card.name.lowercase() }
@@ -129,11 +133,11 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         }
         return CollectionUi(
             cards = sorted,
-            copies = sorted.sumOf { it.quantity },
+            copies = sorted.sumOf { it.total },
             unique = sorted.size,
-            value = sorted.sumOf { (it.card.priceEur ?: 0.0) * it.quantity },
+            value = sorted.sumOf { it.value },
             sets = all.map { it.card.setCode to it.card.setName }.distinct().sortedBy { it.second },
-            totalCopies = all.sumOf { it.quantity },
+            totalCopies = all.sumOf { it.total },
             loaded = true,
         )
     }
