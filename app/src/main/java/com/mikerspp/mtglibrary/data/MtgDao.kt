@@ -101,7 +101,9 @@ interface MtgDao {
 
     @Query(
         "SELECT cards.*, dc.quantity AS quantity, $OWNED_FOR_ORACLE AS owned " +
-            "FROM deck_cards dc JOIN cards ON cards.id = dc.cardId WHERE dc.deckId = :deckId " +
+            "FROM deck_cards dc JOIN cards ON cards.id = COALESCE(" +
+            "(SELECT e.cardId FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId ORDER BY e.quantity DESC LIMIT 1), " +
+            "dc.cardId) WHERE dc.deckId = :deckId " +
             "ORDER BY cards.cmc, cards.name"
     )
     fun deckLines(deckId: Long): Flow<List<DeckLine>>
