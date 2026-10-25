@@ -1,6 +1,6 @@
 # MTG Library
 
-Android app to scan Magic: The Gathering cards and keep them in a searchable library.
+Android app to scan Magic: The Gathering cards and keep them in a searchable library, plus a Windows app that syncs with it over home Wi-Fi.
 
 ## Features
 - Scan cards with the camera (on-device OCR). Reads name, plus set code and number for the exact printing. Bulk mode adds each card as you swap them.
@@ -15,10 +15,17 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Foil tracked per copy (normal and foil counts, foil prices). Foil toggle when scanning.
 - Theme: System, Light, Dark, Black (AMOLED).
 - CSV export and import, with foil column.
+- Windows app: library, decks, views, editing. Syncs with the phone on the same Wi-Fi (pair once with a 6-digit code). Newest change wins.
 
 ## Install
-Every push to `main` builds an APK on GitHub Actions and publishes it under Releases.
-Download `mtg-library.apk` on the phone and open it. Allow installs from your browser when asked.
+Every push to `main` builds the APK and the Windows installer on GitHub Actions and publishes both under Releases.
+- Phone: download `mtg-library.apk` and open it. Allow installs from your browser when asked.
+- PC: download `mtg-library-setup.msi` and run it. Allow it in Windows Firewall on private networks.
+
+## Layout
+- `app/` Android app
+- `desktop/` Windows app (Compose Desktop)
+- `shared/src/` code both apps compile: models, Scryfall client, CSV, sync format, card views
 
 Updates install over the old version. Data is kept.
 
