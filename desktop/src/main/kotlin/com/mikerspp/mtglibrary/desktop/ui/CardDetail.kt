@@ -1,0 +1,337 @@
+package com.mikerspp.mtglibrary.desktop.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import coil3.compose.AsyncImage
+import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.deckCardKey
+import com.mikerspp.mtglibrary.desktop.DesktopRepository
+import com.mikerspp.mtglibrary.ui.CARD_RATIO
+import com.mikerspp.mtglibrary.ui.CardThumb
+import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.ui.euro
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun CardDetail(
+    repo: DesktopRepository,
+    cardId: String,
+    ids: List<String>,
+    deckUid: String?,
+    onSelect: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val lib by repo.lib.collectAsState()
+    val decks by repo.decks.collectAsState()
+    val card = lib.cards[cardId]
+    var showPrints by remember { mutableStateOf(false) }
+    var deckMenu by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val index = ids.indexOf(cardId)
+
+    Column(
+        Modifier
+            .width(380.dp)
+            .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onSelect(ids[index - 1]) }, enabled = index > 0) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Previous")
+            }
+            Text(if (index >= 0) "${index + 1} of ${ids.size}" else "", style = MaterialTheme.typography.labelLarge)
+            IconButton(onClick = { onSelect(ids[index + 1]) }, enabled = index >= 0 && index < ids.lastIndex) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next")
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
+        }
+        if (card == null) {
+            Text("Card not found.")
+        } else {
+        val entry = lib.entries[card.id]
+        val normal = entry?.quantity ?: 0
+        val foils = entry?.foilQuantity ?: 0
+        val ownedAll = repo.ownedCopies(card.oracleId)
+
+        AsyncImage(
+            model = card.imageNormal,
+            contentDescription = card.name,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(CARD_RATIO)
+                .clip(RoundedCornerShape(14.dp)),
+        )
+        Text(card.name, style = MaterialTheme.typography.titleLarge)
+        Text(card.typeLine, style = MaterialTheme.typography.bodyLarge)
+        if (card.manaCost.isNotEmpty()) Text(card.manaCost, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "${card.setName} · ${card.setCode.uppercase()} #${card.collectorNumber} · ${card.rarity.replaceFirstChar { it.uppercase() }}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text("Price ${euro(card.priceEur)} · Foil ${euro(card.priceEurFoil)}", style = MaterialTheme.typography.titleMedium)
+
+        if (deckUid != null) {
+            val deck = lib.decks[deckUid]
+            val deckCard = lib.deckCards[deckCardKey(deckUid, card.oracleId)]
+            if (deck != null) {
+                val inDeck = deckCard?.quantity ?: 0
+                HorizontalDivider()
+                Text(deck.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Stepper("In deck", inDeck,
+                    onMinus = { repo.setDeckQuantity(deckUid, card.oracleId, deckCard?.cardId ?: card.id, inDeck - 1) },
+                    onPlus = { repo.addToDeck(deckUid, card) },
+                )
+                if (deck.format == com.mikerspp.mtglibrary.data.FORMAT_COMMANDER) {
+                    val isCommander = card.oracleId == deck.commander1 || card.oracleId == deck.commander2
+                    OutlinedButton(
+                        onClick = { repo.setCommander(deckUid, card.oracleId, !isCommander) },
+                        enabled = isCommander || inDeck > 0,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (isCommander) "Remove as commander" else "Set as commander") }
+                    if (!isCommander && deck.commander1 != null && deck.commander2 != null) {
+                        Text("Deck has 2 commanders. This replaces the second.", style = MaterialTheme.typography.bodySmall)
+                    } else if (!isCommander && deck.commander1 != null) {
+                        Text("Adds a second commander (partner).", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                HorizontalDivider()
+            }
+        }
+
+        Text("In library", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Stepper("Normal", normal, onMinus = { repo.setQuantity(card.id, normal - 1) }, onPlus = { repo.add(card.id) })
+        Stepper("✦ Foil", foils, onMinus = { repo.setQuantity(card.id, foils - 1, foil = true) }, onPlus = { repo.add(card.id, foil = true) })
+        if (ownedAll > normal + foils) {
+            Text("$ownedAll copies across all printings", style = MaterialTheme.typography.bodySmall)
+        }
+        if (entry != null && !entry.printingChosen) {
+            Text("Printing not confirmed", color = MaterialTheme.colorScheme.tertiary)
+        }
+        OutlinedButton(onClick = { showPrints = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose printing") }
+        if (deckUid == null) {
+            Box {
+                OutlinedButton(onClick = { deckMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Add to deck") }
+                DropdownMenu(expanded = deckMenu, onDismissRequest = { deckMenu = false }) {
+                    if (decks.isEmpty()) DropdownMenuItem(text = { Text("No decks yet") }, onClick = { deckMenu = false })
+                    decks.forEach { d ->
+                        DropdownMenuItem(text = { Text(d.name) }, onClick = {
+                            repo.addToDeck(d.uid, card)
+                            deckMenu = false
+                        })
+                    }
+                }
+            }
+        }
+        if (normal + foils > 0) {
+            TextButton(
+                onClick = { confirmRemove = true },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Remove from library") }
+        }
+        val uses = lib.deckCards.values.filter { it.oracleId == card.oracleId }.mapNotNull { dc ->
+            lib.decks[dc.deckUid]?.let { it.name to dc.quantity }
+        }
+        if (uses.isNotEmpty()) {
+            Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            uses.sortedBy { it.first.lowercase() }.forEach { (name, q) -> Text("$q× $name") }
+        }
+
+        if (showPrints) {
+            PrintsDialog(repo, card, onDismiss = { showPrints = false }) { picked ->
+                if (entry != null) repo.changePrinting(card.id, picked) else repo.cacheCard(picked)
+                showPrints = false
+                onSelect(picked.id)
+            }
+        }
+        if (confirmRemove) {
+            ConfirmDialog(
+                title = "Remove card?",
+                text = "Removes ${normal + foils} ${if (normal + foils == 1) "copy" else "copies"} of ${card.name} from your library.",
+                confirm = "Remove",
+                onDismiss = { confirmRemove = false },
+            ) {
+                repo.removeEntry(card.id)
+                confirmRemove = false
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun Stepper(label: String, value: Int, onMinus: () -> Unit, onPlus: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        IconButton(onClick = onMinus, enabled = value > 0) { Icon(Icons.Default.Remove, "Remove one") }
+        Text("$value", style = MaterialTheme.typography.titleLarge, modifier = Modifier.widthIn(min = 32.dp), textAlign = TextAlign.Center)
+        IconButton(onClick = onPlus) { Icon(Icons.Default.Add, "Add one") }
+    }
+}
+
+@Composable
+private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: () -> Unit, onPick: (CardEntity) -> Unit) {
+    var prints by remember { mutableStateOf<List<CardEntity>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(card.oracleId) {
+        try {
+            prints = repo.prints(card.oracleId)
+        } catch (e: Exception) {
+            failed = true
+        }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(520.dp).height(620.dp)) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Choose printing", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
+                }
+                val list = prints
+                when {
+                    failed -> Text("Could not load printings. Check the internet connection.")
+                    list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    else -> LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+                        items(list, key = { it.id }) { p ->
+                            ListItem(
+                                modifier = Modifier.clickable { onPick(p) },
+                                leadingContent = { CardThumb(p.imageSmall, 48.dp) },
+                                headlineContent = { Text(p.setName) },
+                                supportingContent = { Text("${p.setCode.uppercase()} #${p.collectorNumber} · ${p.releasedAt.take(4)}") },
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
+                                        Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddByNameDialog(repo: DesktopRepository, onDismiss: () -> Unit, onPick: suspend (String) -> CardEntity?) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(query) {
+        delay(300)
+        suggestions = try {
+            repo.autocomplete(query.trim())
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(460.dp).height(520.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Add by name", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Card name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(suggestions) { name ->
+                        Text(
+                            name,
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    scope.launch {
+                                        status = "Adding…"
+                                        status = try {
+                                            onPick(name)?.let { "Added ${it.name}" } ?: "Not found"
+                                        } catch (e: Exception) {
+                                            "Network error"
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Done") }
+            }
+        }
+    }
+}
+
+@Composable
+fun SmallLoading() {
+    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+}

@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "mtg-sccc"
 include(":app")
+include(":desktop")

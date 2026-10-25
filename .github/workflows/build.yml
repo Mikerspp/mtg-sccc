@@ -1,4 +1,4 @@
-name: Build APK
+name: Build
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,10 +21,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build
+      - name: Build APK
         shell: bash
         run: |
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
 
       - name: Report errors
@@ -40,14 +40,69 @@ jobs:
             echo "::error title=Gradle::$msg"
           fi
 
-      - name: Rename APK
-        if: github.ref == 'refs/heads/main'
+      - name: Collect APK
         run: cp app/build/outputs/apk/release/app-release.apk mtg-library.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: mtg-library.apk
+
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build MSI
+        shell: bash
+        run: |
+          ./gradlew :desktop:packageMsi --no-daemon --stacktrace 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Report errors
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^e: " build.log | sed -E 's#file:///[A-Za-z]:/a/mtg-sccc/mtg-sccc/##' | head -40 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          awk '/What went wrong/{f=1;c=0} f{print; c++} c>12{f=0}' build.log | head -60 > wrong.txt || true
+          if [ -s wrong.txt ]; then
+            msg=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' wrong.txt)
+            echo "::error title=Gradle::$msg"
+          fi
+
+      - name: Collect MSI
+        shell: bash
+        run: cp desktop/build/compose/binaries/main/msi/*.msi mtg-library-setup.msi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: mtg-library-setup.msi
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [android, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
       - uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }}
-          files: mtg-library.apk
+          files: |
+            out/mtg-library.apk
+            out/mtg-library-setup.msi
           make_latest: true

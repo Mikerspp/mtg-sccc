@@ -108,7 +108,7 @@ class SyncClient(private val context: Context, private val repo: Repository) {
         val pc = paired ?: return "Not paired."
         if (!manual && System.currentTimeMillis() - lastSync < 30_000) return "Synced recently."
         syncing = true
-        try {
+        return try {
             val target = reach(pc) ?: return finish("PC not found. Is the PC app open on the same Wi-Fi?")
             val payload = SyncCodec.encode(repo.snapshot())
             val (status, text) = withContext(Dispatchers.IO) {

@@ -1,0 +1,380 @@
+package com.mikerspp.mtglibrary.desktop
+
+import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.Csv
+import com.mikerspp.mtglibrary.data.DeckLine
+import com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
+import com.mikerspp.mtglibrary.data.FORMAT_NORMAL
+import com.mikerspp.mtglibrary.data.OwnedCard
+import com.mikerspp.mtglibrary.data.Scryfall
+import com.mikerspp.mtglibrary.data.SyncCodec
+import com.mikerspp.mtglibrary.data.SyncDeck
+import com.mikerspp.mtglibrary.data.SyncDeckCard
+import com.mikerspp.mtglibrary.data.SyncEntry
+import com.mikerspp.mtglibrary.data.SyncState
+import com.mikerspp.mtglibrary.data.deckCardKey
+import com.mikerspp.mtglibrary.data.mergeStates
+import com.mikerspp.mtglibrary.data.parseImport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+data class DeckInfo(
+    val uid: String,
+    val name: String,
+    val format: String,
+    val commander1: String?,
+    val commander2: String?,
+    val total: Int,
+    val missing: Int,
+    val identity: String,
+) {
+    val isCommander: Boolean get() = format == FORMAT_COMMANDER
+}
+
+fun combineIdentity(vararg parts: String?): String =
+    parts.filterNotNull().joinToString("").toSet().sortedBy { "WUBRG".indexOf(it) }.joinToString("")
+
+class DesktopRepository(dir: File, private val scope: CoroutineScope) {
+    private val api = Scryfall()
+    private val file = File(dir, "library.json")
+    private var saveJob: Job? = null
+
+    val lib = MutableStateFlow(load())
+
+    val owned: StateFlow<List<OwnedCard>> = lib
+        .map { l ->
+            l.entries.values.mapNotNull { e ->
+                l.cards[e.cardId]?.let { OwnedCard(it, e.quantity, e.foilQuantity, e.printingChosen, e.addedAt) }
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val decks: StateFlow<List<DeckInfo>> = lib
+        .map { summaries(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    fun deckLines(uid: String): Flow<List<DeckLine>> = lib.map { lines(it, uid) }.flowOn(Dispatchers.Default)
+
+    private fun now() = System.currentTimeMillis()
+
+    private fun load(): Lib = try {
+        if (file.exists()) SyncCodec.decode(file.readText(Charsets.UTF_8)).toLib() else Lib()
+    } catch (e: Exception) {
+        file.copyTo(File(file.parentFile, "library.broken-${now()}.json"), overwrite = true)
+        Lib()
+    }
+
+    private fun scheduleSave() {
+        saveJob?.cancel()
+        saveJob = scope.launch(Dispatchers.IO) {
+            delay(400)
+            save()
+        }
+    }
+
+    @Synchronized
+    private fun save() {
+        writeAtomically(file, SyncCodec.encode(lib.value.toState()))
+    }
+
+    fun flush() {
+        saveJob?.cancel()
+        save()
+    }
+
+    private fun mutate(change: (Lib) -> Lib) {
+        lib.update(change)
+        scheduleSave()
+    }
+
+    private fun ownedCounts(l: Lib): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        l.entries.values.forEach { e ->
+            val oracle = l.cards[e.cardId]?.oracleId ?: return@forEach
+            out[oracle] = (out[oracle] ?: 0) + e.quantity + e.foilQuantity
+        }
+        return out
+    }
+
+    private fun ownedPrinting(l: Lib): Map<String, CardEntity> {
+        val best = HashMap<String, Pair<CardEntity, Int>>()
+        l.entries.values.forEach { e ->
+            val card = l.cards[e.cardId] ?: return@forEach
+            val count = e.quantity + e.foilQuantity
+            val current = best[card.oracleId]
+            if (current == null || count > current.second) best[card.oracleId] = card to count
+        }
+        return best.mapValues { it.value.first }
+    }
+
+    private fun summaries(l: Lib): List<DeckInfo> {
+        val counts = ownedCounts(l)
+        val byOracle = l.cards.values.associateBy { it.oracleId }
+        val cardsByDeck = l.deckCards.values.groupBy { it.deckUid }
+        return l.decks.values.map { d ->
+            val list = cardsByDeck[d.uid].orEmpty()
+            DeckInfo(
+                uid = d.uid,
+                name = d.name,
+                format = d.format,
+                commander1 = d.commander1,
+                commander2 = d.commander2,
+                total = list.sumOf { it.quantity },
+                missing = list.sumOf { maxOf(it.quantity - (counts[it.oracleId] ?: 0), 0) },
+                identity = combineIdentity(
+                    d.commander1?.let { byOracle[it]?.colorIdentity },
+                    d.commander2?.let { byOracle[it]?.colorIdentity },
+                ),
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    private fun lines(l: Lib, uid: String): List<DeckLine> {
+        val counts = ownedCounts(l)
+        val printing = ownedPrinting(l)
+        return l.deckCards.values.filter { it.deckUid == uid }.mapNotNull { dc ->
+            val card = printing[dc.oracleId] ?: l.cards[dc.cardId] ?: return@mapNotNull null
+            DeckLine(card, dc.quantity, counts[dc.oracleId] ?: 0)
+        }
+    }
+
+    fun ownedCopies(oracleId: String): Int = ownedCounts(lib.value)[oracleId] ?: 0
+
+    fun cacheCard(card: CardEntity) = mutate { it.putCard(card) }
+
+    fun add(cardId: String, n: Int = 1, chosen: Boolean = false, foil: Boolean = false): Int {
+        var result = 0
+        val t = now()
+        mutate { l ->
+            val e = l.entries[cardId]
+            val normal = maxOf((e?.quantity ?: 0) + if (foil) 0 else n, 0)
+            val foils = maxOf((e?.foilQuantity ?: 0) + if (foil) n else 0, 0)
+            result = normal + foils
+            if (result == 0) {
+                l.dropEntry(cardId, t)
+            } else {
+                l.putEntry(SyncEntry(cardId, normal, foils, (e?.printingChosen ?: false) || chosen, e?.addedAt ?: t, t))
+            }
+        }
+        return result
+    }
+
+    fun setQuantity(cardId: String, q: Int, foil: Boolean = false) {
+        val e = lib.value.entries[cardId]
+        val current = if (foil) e?.foilQuantity ?: 0 else e?.quantity ?: 0
+        if (q != current) add(cardId, q - current, foil = foil)
+    }
+
+    fun removeEntry(cardId: String) {
+        val t = now()
+        mutate { it.dropEntry(cardId, t) }
+    }
+
+    fun changePrinting(fromId: String, to: CardEntity) {
+        val t = now()
+        mutate { l0 ->
+            val l = l0.putCard(to)
+            val from = l.entries[fromId] ?: return@mutate l
+            if (fromId == to.id) return@mutate l.putEntry(from.copy(printingChosen = true, updatedAt = t))
+            val existing = l.entries[to.id]
+            l.dropEntry(fromId, t).putEntry(
+                SyncEntry(
+                    cardId = to.id,
+                    quantity = from.quantity + (existing?.quantity ?: 0),
+                    foilQuantity = from.foilQuantity + (existing?.foilQuantity ?: 0),
+                    printingChosen = true,
+                    addedAt = from.addedAt,
+                    updatedAt = t,
+                )
+            )
+        }
+    }
+
+    suspend fun lookupByName(name: String): CardEntity? {
+        val l = lib.value
+        val ownedIds = l.entries.keys
+        l.cards.values.filter { it.id in ownedIds && it.name.equals(name, ignoreCase = true) }
+            .maxByOrNull { l.entries[it.id]?.let { e -> e.quantity + e.foilQuantity } ?: 0 }
+            ?.let { return it }
+        val card = withContext(Dispatchers.IO) { api.named(name) } ?: return null
+        ownedPrinting(l)[card.oracleId]?.let { return it }
+        cacheCard(card)
+        return card
+    }
+
+    suspend fun addByName(name: String): CardEntity? {
+        val card = lookupByName(name) ?: return null
+        add(card.id)
+        return card
+    }
+
+    suspend fun autocomplete(query: String): List<String> = withContext(Dispatchers.IO) { api.autocomplete(query) }
+
+    suspend fun prints(oracleId: String): List<CardEntity> = withContext(Dispatchers.IO) { api.prints(oracleId) }
+
+    suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
+        val l = lib.value
+        val ids = (l.entries.keys + l.deckCards.values.map { it.cardId }).distinct()
+        ids.chunked(75).forEachIndexed { i, chunk ->
+            val cards = withContext(Dispatchers.IO) { api.collection(chunk.map { JSONObject().put("id", it) }) }
+            mutate { it.putCards(cards) }
+            progress(minOf((i + 1) * 75, ids.size), ids.size)
+        }
+    }
+
+    fun createDeck(name: String, commander: Boolean): String {
+        val t = now()
+        val uid = UUID.randomUUID().toString()
+        mutate {
+            it.putDeck(SyncDeck(uid, name, t, if (commander) FORMAT_COMMANDER else FORMAT_NORMAL, null, null, t))
+        }
+        return uid
+    }
+
+    private fun updateDeck(uid: String, change: (SyncDeck) -> SyncDeck) {
+        val t = now()
+        mutate { l -> l.decks[uid]?.let { l.putDeck(change(it).copy(updatedAt = t)) } ?: l }
+    }
+
+    fun renameDeck(uid: String, name: String) = updateDeck(uid) { it.copy(name = name) }
+
+    fun setCommanderFormat(uid: String, commander: Boolean) =
+        updateDeck(uid) { it.copy(format = if (commander) FORMAT_COMMANDER else FORMAT_NORMAL) }
+
+    fun setCommander(uid: String, oracleId: String, on: Boolean) = updateDeck(uid) { d ->
+        if (on) {
+            when {
+                d.commander1 == oracleId || d.commander2 == oracleId -> d
+                d.commander1 == null -> d.copy(commander1 = oracleId)
+                else -> d.copy(commander2 = oracleId)
+            }
+        } else {
+            dropCommander(d, oracleId)
+        }
+    }
+
+    private fun dropCommander(d: SyncDeck, oracleId: String): SyncDeck = when (oracleId) {
+        d.commander1 -> d.copy(commander1 = d.commander2, commander2 = null)
+        d.commander2 -> d.copy(commander2 = null)
+        else -> d
+    }
+
+    fun deleteDeck(uid: String) {
+        val t = now()
+        mutate { it.dropDeck(uid, t) }
+    }
+
+    fun addToDeck(uid: String, card: CardEntity, n: Int = 1): Int {
+        val current = lib.value.deckCards[deckCardKey(uid, card.oracleId)]
+        val q = (current?.quantity ?: 0) + n
+        setDeckQuantity(uid, card.oracleId, current?.cardId ?: card.id, q, card)
+        return maxOf(q, 0)
+    }
+
+    fun setDeckQuantity(uid: String, oracleId: String, cardId: String, q: Int, card: CardEntity? = null) {
+        val t = now()
+        val key = deckCardKey(uid, oracleId)
+        mutate { l0 ->
+            val l = if (card != null) l0.putCard(card) else l0
+            if (q <= 0) {
+                val dropped = l.dropDeckCard(key, t)
+                val deck = dropped.decks[uid]
+                if (deck != null && (deck.commander1 == oracleId || deck.commander2 == oracleId)) {
+                    dropped.putDeck(dropCommander(deck, oracleId).copy(updatedAt = t))
+                } else {
+                    dropped
+                }
+            } else {
+                l.putDeckCard(SyncDeckCard(uid, oracleId, cardId, q, t))
+            }
+        }
+    }
+
+    fun mergeRemote(remote: SyncState): SyncState {
+        var merged = SyncState()
+        lib.update { l ->
+            val m = mergeStates(l.toState(), remote)
+            merged = m
+            m.toLib()
+        }
+        scheduleSave()
+        return merged
+    }
+
+    fun exportCsv(target: File): Int {
+        val list = owned.value.sortedBy { it.card.name.lowercase() }
+        target.bufferedWriter(Charsets.UTF_8).use { w ->
+            w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
+            list.forEach { o ->
+                val c = o.card
+                fun row(count: Int, foil: Boolean, price: Double?) {
+                    if (count <= 0) return
+                    val fields = listOf(
+                        c.name, c.setCode, c.collectorNumber, count.toString(),
+                        if (foil) "foil" else "", c.id, price?.toString() ?: "",
+                    )
+                    w.write(fields.joinToString(",") { Csv.escape(it) })
+                    w.write("\n")
+                }
+                row(o.quantity, false, c.priceEur)
+                row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
+            }
+        }
+        return list.size
+    }
+
+    suspend fun importCsv(source: File): Pair<Int, Int> {
+        val rows = parseImport(source.readLines(Charsets.UTF_8))
+        var ok = 0
+        var failed = 0
+        rows.chunked(75).forEach { chunk ->
+            val identifiers = chunk.map { r ->
+                when {
+                    r.id != null -> JSONObject().put("id", r.id)
+                    r.set != null && r.number != null -> JSONObject().put("set", r.set).put("collector_number", r.number)
+                    else -> JSONObject().put("name", r.name).also { o -> if (r.set != null) o.put("set", r.set) }
+                }
+            }
+            val cards = withContext(Dispatchers.IO) { api.collection(identifiers) }
+            mutate { it.putCards(cards) }
+            val byId = cards.associateBy { it.id }
+            val bySetNumber = cards.associateBy { "${it.setCode}|${it.collectorNumber}".lowercase() }
+            val byName = HashMap<String, CardEntity>()
+            cards.forEach {
+                byName[it.name.lowercase()] = it
+                byName[it.name.substringBefore(" // ").lowercase()] = it
+            }
+            for (r in chunk) {
+                val card = when {
+                    r.id != null -> byId[r.id]
+                    r.set != null && r.number != null -> bySetNumber["${r.set}|${r.number}".lowercase()]
+                    else -> byName[r.name.orEmpty().lowercase()]
+                }
+                if (card == null) {
+                    failed++
+                } else {
+                    add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil)
+                    ok++
+                }
+            }
+        }
+        return ok to failed
+    }
+}
