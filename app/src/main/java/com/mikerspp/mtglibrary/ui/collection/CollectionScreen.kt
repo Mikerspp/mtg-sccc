@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -53,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.data.total
+import com.mikerspp.mtglibrary.syncClient
 import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.ThemeDialog
 import com.mikerspp.mtglibrary.ui.views.CardCollection
@@ -74,11 +77,14 @@ import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.launch
 
 @Composable
-fun CollectionScreen(onCard: (String) -> Unit) {
+fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
     val vm = appViewModel { CollectionViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val filters by vm.filters.collectAsStateWithLifecycle()
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val syncClient = context.syncClient
+    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -114,6 +120,12 @@ fun CollectionScreen(onCard: (String) -> Unit) {
             TopAppBar(
                 title = { Text("Library") },
                 actions = {
+                    if (syncClient.paired != null) {
+                        IconButton(
+                            onClick = { scope.launch { snackbar.showSnackbar(syncClient.sync(manual = true)) } },
+                            enabled = !syncClient.syncing,
+                        ) { Icon(Icons.Default.Sync, "Sync with PC") }
+                    }
                     ViewMenu(view)
                     Box {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.Default.SwapVert, "Sort") }
@@ -144,6 +156,10 @@ fun CollectionScreen(onCard: (String) -> Unit) {
                             DropdownMenuItem(text = { Text("Import CSV") }, onClick = {
                                 menu = false
                                 importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
+                            })
+                            DropdownMenuItem(text = { Text("Sync with PC") }, onClick = {
+                                menu = false
+                                onSync()
                             })
                             DropdownMenuItem(text = { Text("Theme") }, onClick = {
                                 menu = false

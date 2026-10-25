@@ -1,7 +1,5 @@
 package com.mikerspp.mtglibrary.ui.views
 
-import android.content.Context
-import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,7 +51,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -93,38 +90,37 @@ private val FOIL_SHEEN = Brush.linearGradient(
     )
 )
 
-class ViewState(private val prefs: SharedPreferences, private val scope: String) {
-    var mode by mutableStateOf(enumOr(prefs.getString("$scope.mode", null), ViewMode.LIST))
+interface KeyValueStore {
+    fun get(key: String): String?
+    fun put(key: String, value: String)
+}
+
+class ViewState(private val store: KeyValueStore, private val scope: String) {
+    var mode by mutableStateOf(enumOr(store.get("$scope.mode"), ViewMode.LIST))
         private set
-    var columns by mutableIntStateOf(prefs.getInt("$scope.columns", 3))
+    var columns by mutableIntStateOf(store.get("$scope.columns")?.toIntOrNull() ?: 3)
         private set
-    var grouping by mutableStateOf(enumOr(prefs.getString("$scope.grouping", null), Grouping.TYPE))
+    var grouping by mutableStateOf(enumOr(store.get("$scope.grouping"), Grouping.TYPE))
         private set
 
     fun updateMode(value: ViewMode) {
         mode = value
-        prefs.edit().putString("$scope.mode", value.name).apply()
+        store.put("$scope.mode", value.name)
     }
 
     fun cycleColumns() {
         columns = if (columns >= 4) 2 else columns + 1
-        prefs.edit().putInt("$scope.columns", columns).apply()
+        store.put("$scope.columns", columns.toString())
     }
 
     fun updateGrouping(value: Grouping) {
         grouping = value
-        prefs.edit().putString("$scope.grouping", value.name).apply()
+        store.put("$scope.grouping", value.name)
     }
 }
 
 private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
     enumValues<E>().firstOrNull { it.name == name } ?: default
-
-@Composable
-fun rememberViewState(scope: String): ViewState {
-    val context = LocalContext.current
-    return remember(scope) { ViewState(context.getSharedPreferences("views", Context.MODE_PRIVATE), scope) }
-}
 
 private fun ViewMode.icon(): ImageVector = when (this) {
     ViewMode.LIST -> Icons.Default.Reorder

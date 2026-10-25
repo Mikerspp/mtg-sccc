@@ -4,6 +4,7 @@ import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 const val FORMAT_NORMAL = "normal"
 const val FORMAT_COMMANDER = "commander"
@@ -37,11 +38,12 @@ data class EntryEntity(
     val printingChosen: Boolean,
     val addedAt: Long,
     val foilQuantity: Int = 0,
+    val updatedAt: Long = 0,
 )
 
 val EntryEntity.total: Int get() = quantity + foilQuantity
 
-@Entity(tableName = "decks")
+@Entity(tableName = "decks", indices = [Index(value = ["uid"], unique = true)])
 data class DeckEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -49,6 +51,8 @@ data class DeckEntity(
     val format: String = FORMAT_NORMAL,
     val commander1: String? = null,
     val commander2: String? = null,
+    val uid: String = UUID.randomUUID().toString(),
+    val updatedAt: Long = 0,
 )
 
 val DeckEntity.isCommander: Boolean get() = format == FORMAT_COMMANDER
@@ -59,6 +63,14 @@ data class DeckCardEntity(
     val oracleId: String,
     val cardId: String,
     val quantity: Int,
+    val updatedAt: Long = 0,
+)
+
+@Entity(tableName = "tombstones", primaryKeys = ["kind", "itemKey"])
+data class TombstoneEntity(
+    val kind: String,
+    val itemKey: String,
+    val deletedAt: Long,
 )
 
 data class OwnedCard(

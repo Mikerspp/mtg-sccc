@@ -22,11 +22,15 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -35,7 +39,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.mikerspp.mtglibrary.sync.SyncScreen
 import com.mikerspp.mtglibrary.ui.AppTheme
+import kotlinx.coroutines.launch
 import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.isDark
 import com.mikerspp.mtglibrary.ui.card.CardScreen
@@ -94,6 +100,22 @@ private fun AppNav() {
             }
         }
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            val client = context.syncClient
+            if (client.paired != null) {
+                when (event) {
+                    Lifecycle.Event.ON_START -> context.appScope.launch { client.sync(manual = false) }
+                    Lifecycle.Event.ON_STOP -> context.appScope.launch { client.sync(manual = true) }
+                    else -> Unit
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val openSingle: (String) -> Unit = {
         Browse.ids = listOf(it)
         nav.navigate("card/$it")
@@ -124,7 +146,10 @@ private fun AppNav() {
                 .consumeWindowInsets(padding),
         ) {
             composable("collection") {
-                CollectionScreen(onCard = { nav.navigate("card/$it") })
+                CollectionScreen(onCard = { nav.navigate("card/$it") }, onSync = { nav.navigate("sync") })
+            }
+            composable("sync") {
+                SyncScreen(onBack = { nav.popBackStack() })
             }
             composable("scan") {
                 ScanScreen(onCard = openSingle)

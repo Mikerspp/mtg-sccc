@@ -6,8 +6,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class],
-    version = 3,
+    entities = [CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,5 +26,20 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE entries ADD COLUMN foilQuantity INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE entries ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE decks ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE decks ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE decks SET uid = lower(hex(randomblob(16))) WHERE uid = ''")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_decks_uid` ON `decks` (`uid`)")
+        db.execSQL("ALTER TABLE deck_cards ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `tombstones` (`kind` TEXT NOT NULL, `itemKey` TEXT NOT NULL, " +
+                "`deletedAt` INTEGER NOT NULL, PRIMARY KEY(`kind`, `itemKey`))"
+        )
     }
 }

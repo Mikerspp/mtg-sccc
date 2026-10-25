@@ -46,6 +46,12 @@ android {
         compose = true
     }
 
+    sourceSets {
+        getByName("main") {
+            java.srcDir("../shared/src")
+        }
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = false

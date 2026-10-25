@@ -62,8 +62,8 @@ interface MtgDao {
     @Insert
     suspend fun insertDeck(deck: DeckEntity): Long
 
-    @Query("UPDATE decks SET name = :name WHERE id = :id")
-    suspend fun renameDeck(id: Long, name: String)
+    @Query("UPDATE decks SET name = :name, updatedAt = :now WHERE id = :id")
+    suspend fun renameDeck(id: Long, name: String, now: Long)
 
     @Query("DELETE FROM decks WHERE id = :id")
     suspend fun deleteDeck(id: Long)
@@ -77,11 +77,38 @@ interface MtgDao {
     @Query("SELECT * FROM decks WHERE id = :id")
     suspend fun deck(id: Long): DeckEntity?
 
-    @Query("UPDATE decks SET commander1 = :c1, commander2 = :c2 WHERE id = :id")
-    suspend fun setCommanders(id: Long, c1: String?, c2: String?)
+    @Query("UPDATE decks SET commander1 = :c1, commander2 = :c2, updatedAt = :now WHERE id = :id")
+    suspend fun setCommanders(id: Long, c1: String?, c2: String?, now: Long)
 
-    @Query("UPDATE decks SET format = :format WHERE id = :id")
-    suspend fun setFormat(id: Long, format: String)
+    @Query("UPDATE decks SET format = :format, updatedAt = :now WHERE id = :id")
+    suspend fun setFormat(id: Long, format: String, now: Long)
+
+    @Upsert
+    suspend fun upsertDeck(deck: DeckEntity)
+
+    @Query("SELECT * FROM cards")
+    suspend fun allCards(): List<CardEntity>
+
+    @Query("SELECT * FROM entries")
+    suspend fun allEntries(): List<EntryEntity>
+
+    @Query("SELECT * FROM decks")
+    suspend fun allDecks(): List<DeckEntity>
+
+    @Query("SELECT * FROM deck_cards")
+    suspend fun allDeckCards(): List<DeckCardEntity>
+
+    @Query("SELECT * FROM tombstones")
+    suspend fun tombstones(): List<TombstoneEntity>
+
+    @Upsert
+    suspend fun upsertTombstone(stone: TombstoneEntity)
+
+    @Query("DELETE FROM tombstones WHERE kind = :kind AND itemKey = :key")
+    suspend fun clearTombstone(kind: String, key: String)
+
+    @Query("DELETE FROM tombstones")
+    suspend fun clearTombstones()
 
     @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
     fun deckCardFlow(deckId: Long, oracleId: String): Flow<DeckCardEntity?>
