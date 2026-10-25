@@ -83,6 +83,37 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         viewModelScope.launch { repo.restoreEntry(entry) }
     }
 
+    val undoable = MutableSharedFlow<Pair<String, List<EntryEntity>>>(extraBufferCapacity = 4)
+
+    fun removeMany(ids: Set<String>) {
+        viewModelScope.launch {
+            val removed = repo.removeEntries(ids)
+            if (removed.isNotEmpty()) undoable.emit("Removed ${removed.size} cards" to removed)
+        }
+    }
+
+    fun foilMany(ids: Set<String>) {
+        viewModelScope.launch {
+            val before = repo.markFoil(ids)
+            if (before.isEmpty()) messages.emit("Already foil") else undoable.emit("Marked ${before.size} as foil" to before)
+        }
+    }
+
+    fun restoreMany(list: List<EntryEntity>) {
+        viewModelScope.launch { repo.restoreEntries(list) }
+    }
+
+    fun addToDeck(deckId: Long, deckName: String, ids: Set<String>) {
+        viewModelScope.launch {
+            val n = repo.addCardsToDeck(deckId, ids)
+            messages.emit("Added $n cards to $deckName")
+        }
+    }
+
+    fun makeDeck(name: String, commander: Boolean, ids: Set<String>, commanders: List<String>, onDone: (Long) -> Unit) {
+        viewModelScope.launch { onDone(repo.createDeckWith(name, commander, ids, commanders)) }
+    }
+
     fun refreshPrices() = runBusy("Updating prices…") {
         repo.refreshPrices { done, total -> busy = "Updating prices… $done/$total" }
         "Prices updated"

@@ -18,9 +18,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,11 @@ import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.data.value
 import com.mikerspp.mtglibrary.desktop.DesktopRepository
+import com.mikerspp.mtglibrary.desktop.KeyMods
+import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.ui.MakeDeckDialog
+import com.mikerspp.mtglibrary.ui.PickDeckDialog
+import com.mikerspp.mtglibrary.ui.canBeCommander
 import com.mikerspp.mtglibrary.ui.CardRow
 import com.mikerspp.mtglibrary.ui.euro
 import com.mikerspp.mtglibrary.ui.views.CardCollection
@@ -113,7 +120,7 @@ fun chooseFile(title: String, save: Boolean, defaultName: String? = null): File?
 }
 
 @Composable
-fun LibraryPage(repo: DesktopRepository) {
+fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     val owned by repo.owned.collectAsState()
     var filters by remember { mutableStateOf(Filters()) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -125,8 +132,38 @@ fun LibraryPage(repo: DesktopRepository) {
     val scope = rememberCoroutineScope()
     val view = rememberViewState("library")
 
+    val decks by repo.decks.collectAsState()
+    var selection by remember { mutableStateOf(setOf<String>()) }
+    var anchor by remember { mutableStateOf<String?>(null) }
+    var makeDeck by remember { mutableStateOf(false) }
+    var pickDeck by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    var undo by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val shown = remember(owned, filters) { applyFilters(owned, filters) }
-    val items = remember(shown) { shown.map { CardItem(it.card.id, it.card, it.total, foil = it.foilQuantity) } }
+    val selecting = selection.isNotEmpty()
+    val items = remember(shown, selection) {
+        shown.map { CardItem(it.card.id, it.card, it.total, foil = it.foilQuantity, selected = it.card.id in selection) }
+    }
+    val ids = remember(items) { items.map { it.card.id } }
+
+    fun toggle(id: String) {
+        selection = if (id in selection) selection - id else selection + id
+        anchor = id
+    }
+
+    fun click(item: CardItem) {
+        val id = item.card.id
+        val a = anchor?.let { ids.indexOf(it) } ?: -1
+        val b = ids.indexOf(id)
+        when {
+            KeyMods.shift && a >= 0 && b >= 0 -> {
+                selection = selection + ids.subList(minOf(a, b), maxOf(a, b) + 1)
+                anchor = id
+            }
+            KeyMods.ctrl || selecting -> toggle(id)
+            else -> selected = id
+        }
+    }
     val sets = remember(owned) { owned.map { it.card.setCode to it.card.setName }.distinct().sortedBy { it.second } }
 
     fun runBusy(label: String, block: suspend () -> String) {
@@ -146,7 +183,30 @@ fun LibraryPage(repo: DesktopRepository) {
         FilterPanel(filters, sets, onChange = { filters = it })
         VerticalDivider()
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            Row(
+            if (selecting) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(onClick = { selection = emptySet() }) { Icon(Icons.Default.Close, "Stop selecting") }
+                    Text("${selection.size} selected", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { selection = ids.toSet() }) { Text("Select all ${ids.size}") }
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(onClick = { makeDeck = true }) { Text("New deck") }
+                    FilledTonalButton(onClick = { pickDeck = true }) { Text("Add to deck") }
+                    OutlinedButton(onClick = {
+                        val before = repo.markFoil(selection)
+                        selection = emptySet()
+                        undo = if (before.isEmpty()) null else "Marked ${before.size} as foil" to { repo.restoreEntries(before) }
+                        message = if (before.isEmpty()) "Already foil" else null
+                    }) { Text("✦ Mark foil") }
+                    TextButton(
+                        onClick = { confirmRemove = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Remove") }
+                }
+            } else Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -220,15 +280,31 @@ fun LibraryPage(repo: DesktopRepository) {
                 message?.let {
                     Text("   $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
+                undo?.let { (text, action) ->
+                    Text("   $text", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    TextButton(onClick = {
+                        action()
+                        undo = null
+                    }) { Text("Undo") }
+                }
+                if (!selecting && items.isNotEmpty()) {
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "Ctrl-click to select · Shift-click for a range",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             CardCollection(
                 items = items,
                 state = view,
-                onOpen = { selected = it.card.id },
+                onOpen = { click(it) },
+                onSelect = { toggle(it.card.id) },
                 emptyText = if (owned.isEmpty()) "No cards yet. Scan on the phone and sync, or use Add card." else "No cards match.",
                 bottomPadding = 16.dp,
             ) { item ->
-                CardRow(item.card, item.quantity, item.foil, onClick = { selected = item.card.id })
+                CardRow(item.card, item.quantity, item.foil, item.selected, onLongClick = { toggle(item.card.id) }, onClick = { click(item) })
             }
         }
         selected?.let { id ->
@@ -246,6 +322,40 @@ fun LibraryPage(repo: DesktopRepository) {
 
     if (addDialog) {
         AddByNameDialog(repo, onDismiss = { addDialog = false }) { name -> repo.addByName(name) }
+    }
+    if (makeDeck) {
+        val chosen = selection
+        val candidates = remember(chosen) {
+            chosen.mapNotNull { repo.lib.value.cards[it] }.filter { canBeCommander(it) }.distinctBy { it.oracleId }
+        }
+        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, commander, commanders ->
+            val uid = repo.createDeckWith(name, commander, chosen, commanders)
+            makeDeck = false
+            selection = emptySet()
+            onOpenDeck(uid)
+        }
+    }
+    if (pickDeck) {
+        PickDeckDialog(selection.size, decks.map { it.uid to it.name }, onDismiss = { pickDeck = false }) { uid ->
+            val n = repo.addCardsToDeck(uid, selection)
+            message = "Added $n cards to ${decks.firstOrNull { it.uid == uid }?.name ?: "deck"}"
+            pickDeck = false
+            selection = emptySet()
+        }
+    }
+    if (confirmRemove) {
+        ConfirmDialog(
+            title = "Remove ${selection.size} cards?",
+            text = "All copies of the selected cards leave your library. You can undo right after.",
+            confirm = "Remove",
+            onDismiss = { confirmRemove = false },
+        ) {
+            val before = repo.removeEntries(selection)
+            selection = emptySet()
+            confirmRemove = false
+            message = null
+            undo = "Removed ${before.size} cards" to { repo.restoreEntries(before) }
+        }
     }
 }
 

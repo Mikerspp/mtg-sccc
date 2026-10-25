@@ -11,11 +11,12 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Views: list, gallery, binder pages, shelves. Rows tinted by card colors.
 - Swipe left/right on a card page to move through the list.
 - Decks built from owned cards. Shows what you're missing.
+- Multi-select: long-press (phone) or Ctrl/Shift-click (PC), then New deck, Add to deck, Mark foil or Remove.
 - Commander decks: commander color tint, off-color flags, 100-card count, singleton check, partner.
 - Foil tracked per copy (normal and foil counts, foil prices). Foil toggle when scanning.
 - Theme: System, Light, Dark, Black (AMOLED).
 - CSV export and import, with foil column.
-- Windows app: library, decks, views, editing. Syncs with the phone on the same Wi-Fi (pair once with a 6-digit code). Newest change wins.
+- Windows app: library, decks, views, editing. Live sync with the phone on the same Wi-Fi while the phone app is open (pair once with a 6-digit code). Only changes are sent; newest change wins.
 
 ## Install
 Every push to `main` builds the APK and the Windows installer on GitHub Actions and publishes both under Releases.

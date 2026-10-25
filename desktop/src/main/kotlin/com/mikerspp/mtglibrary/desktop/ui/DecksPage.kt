@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +60,15 @@ import com.mikerspp.mtglibrary.ui.views.rememberViewState
 import com.mikerspp.mtglibrary.ui.views.typeRank
 
 @Composable
-fun DecksPage(repo: DesktopRepository) {
+fun DecksPage(repo: DesktopRepository, open: String? = null, onOpened: () -> Unit = {}) {
     val decks by repo.decks.collectAsState()
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(open) }
+    LaunchedEffect(open) {
+        if (open != null) {
+            selected = open
+            onOpened()
+        }
+    }
     var create by remember { mutableStateOf(false) }
 
     Row(Modifier.fillMaxSize()) {

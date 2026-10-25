@@ -2,6 +2,7 @@
 
 package com.mikerspp.mtglibrary.ui.collection
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -21,12 +22,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,7 +69,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.syncClient
+import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.ui.Browse
+import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.ui.MakeDeckDialog
+import com.mikerspp.mtglibrary.ui.PickDeckDialog
+import com.mikerspp.mtglibrary.ui.canBeCommander
 import com.mikerspp.mtglibrary.ui.ThemeDialog
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.CardItem
@@ -78,7 +88,7 @@ import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.launch
 
 @Composable
-fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
+fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long) -> Unit) {
     val vm = appViewModel { CollectionViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val filters by vm.filters.collectAsStateWithLifecycle()
@@ -93,10 +103,35 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
     var addDialog by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
     val view = rememberViewState("library")
-    val items = remember(ui.cards) { ui.cards.map { CardItem(it.card.id, it.card, it.total, foil = it.foilQuantity) } }
+    var selection by remember { mutableStateOf(setOf<String>()) }
+    var makeDeck by remember { mutableStateOf(false) }
+    var pickDeck by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val decks by remember { context.repo.deckSummaries() }.collectAsStateWithLifecycle(emptyList())
+    val selecting = selection.isNotEmpty()
+    val items = remember(ui.cards, selection) {
+        ui.cards.map { CardItem(it.card.id, it.card, it.total, foil = it.foilQuantity, selected = it.card.id in selection) }
+    }
+    val toggle: (CardItem) -> Unit = { item ->
+        val id = item.card.id
+        selection = if (id in selection) selection - id else selection + id
+    }
     val open: (CardItem) -> Unit = { item ->
-        Browse.ids = items.map { it.card.id }
-        onCard(item.card.id)
+        if (selecting) {
+            toggle(item)
+        } else {
+            Browse.ids = items.map { it.card.id }
+            onCard(item.card.id)
+        }
+    }
+    BackHandler(enabled = selecting) { selection = emptySet() }
+    LaunchedEffect(Unit) {
+        vm.undoable.collect { (text, before) ->
+            launch {
+                val result = snackbar.showSnackbar(text, actionLabel = "Undo", duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) vm.restoreMany(before)
+            }
+        }
     }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -118,7 +153,17 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selecting) {
+                TopAppBar(
+                    title = { Text("${selection.size} selected") },
+                    navigationIcon = {
+                        IconButton(onClick = { selection = emptySet() }) { Icon(Icons.Default.Close, "Stop selecting") }
+                    },
+                    actions = {
+                        TextButton(onClick = { selection = items.map { it.card.id }.toSet() }) { Text("Select all") }
+                    },
+                )
+            } else TopAppBar(
                 title = { Text("Library") },
                 actions = {
                     if (syncClient.paired != null) {
@@ -178,7 +223,32 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { addDialog = true }) { Icon(Icons.Default.Add, "Add by name") }
+            if (!selecting) {
+                FloatingActionButton(onClick = { addDialog = true }) { Icon(Icons.Default.Add, "Add by name") }
+            }
+        },
+        bottomBar = {
+            if (selecting) {
+                Surface(tonalElevation = 3.dp) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        TextButton(onClick = { makeDeck = true }) { Text("New deck") }
+                        TextButton(onClick = { pickDeck = true }) { Text("Add to deck") }
+                        TextButton(onClick = {
+                            vm.foilMany(selection)
+                            selection = emptySet()
+                        }) { Text("✦ Foil") }
+                        TextButton(
+                            onClick = { confirmRemove = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Remove") }
+                    }
+                }
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -218,14 +288,19 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
                 items = items,
                 state = view,
                 onOpen = open,
+                onSelect = toggle,
                 emptyText = when {
                     !ui.loaded -> null
                     ui.totalCopies == 0 -> "No cards yet. Use Scan, or + to add by name."
                     else -> "No cards match."
                 },
             ) { item ->
-                SwipeToDelete(onDelete = { vm.remove(item.card.id, item.card.name) }) {
-                    CardRow(item.card, item.quantity, item.foil, onClick = { open(item) })
+                if (selecting) {
+                    CardRow(item.card, item.quantity, item.foil, item.selected, onLongClick = { toggle(item) }, onClick = { open(item) })
+                } else {
+                    SwipeToDelete(onDelete = { vm.remove(item.card.id, item.card.name) }) {
+                        CardRow(item.card, item.quantity, item.foil, onLongClick = { toggle(item) }, onClick = { open(item) })
+                    }
                 }
             }
         }
@@ -234,6 +309,40 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit) {
     if (sheet) FilterSheet(filters, ui.sets, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
     if (addDialog) AddByNameDialog(onDismiss = { addDialog = false })
     if (themeDialog) ThemeDialog(onDismiss = { themeDialog = false })
+    if (makeDeck) {
+        val chosen = selection
+        var candidates by remember { mutableStateOf(emptyList<CardEntity>()) }
+        LaunchedEffect(chosen) {
+            candidates = context.repo.cardsFor(chosen).filter { canBeCommander(it) }.distinctBy { it.oracleId }
+        }
+        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, commander, commanders ->
+            vm.makeDeck(name, commander, chosen, commanders) { id ->
+                makeDeck = false
+                selection = emptySet()
+                onDeck(id)
+            }
+        }
+    }
+    if (pickDeck) {
+        PickDeckDialog(selection.size, decks.map { it.id.toString() to it.name }, onDismiss = { pickDeck = false }) { key ->
+            val deck = decks.firstOrNull { it.id.toString() == key }
+            if (deck != null) vm.addToDeck(deck.id, deck.name, selection)
+            pickDeck = false
+            selection = emptySet()
+        }
+    }
+    if (confirmRemove) {
+        ConfirmDialog(
+            title = "Remove ${selection.size} cards?",
+            text = "All copies of the selected cards leave your library. You can undo right after.",
+            confirm = "Remove",
+            onDismiss = { confirmRemove = false },
+        ) {
+            vm.removeMany(selection)
+            selection = emptySet()
+            confirmRemove = false
+        }
+    }
 }
 
 @Composable

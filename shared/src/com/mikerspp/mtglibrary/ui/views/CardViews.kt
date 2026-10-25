@@ -1,8 +1,15 @@
 package com.mikerspp.mtglibrary.ui.views
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,6 +97,7 @@ data class CardItem(
     val warn: Boolean = false,
     val dim: Boolean = false,
     val foil: Int = 0,
+    val selected: Boolean = false,
 )
 
 private val FOIL_SHEEN = Brush.linearGradient(
@@ -228,8 +236,10 @@ fun CardCollection(
     listSections: Boolean = false,
     emptyText: String? = null,
     bottomPadding: Dp = 88.dp,
+    onSelect: ((CardItem) -> Unit)? = null,
     row: @Composable (CardItem) -> Unit,
 ) {
+    val selecting = items.any { it.selected } || pinned?.second?.any { it.selected } == true
     val all = remember(items, pinned) { (pinned?.second ?: emptyList()) + items }
     if (all.isEmpty()) {
         if (emptyText != null) Text(emptyText, modifier.padding(24.dp))
@@ -261,9 +271,9 @@ fun CardCollection(
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
             ) {
-                items(all, key = { it.key }) { CardTile(it, Modifier.fillMaxWidth(), onOpen) }
+                items(all, key = { it.key }) { CardTile(it, Modifier.fillMaxWidth(), onOpen, onSelect, selecting) }
             }
-            ViewMode.BINDER -> BinderView(all, onOpen, spread = wide, bottomPadding = if (bottomPadding > 40.dp) 72.dp else 8.dp)
+            ViewMode.BINDER -> BinderView(all, onOpen, onSelect, selecting, spread = wide, bottomPadding = if (bottomPadding > 40.dp) 72.dp else 8.dp)
             ViewMode.SHELVES -> {
                 val groups = remember(items, pinned, state.grouping) {
                     listOfNotNull(pinned) + groupItems(items, state.grouping)
@@ -277,7 +287,7 @@ fun CardCollection(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
                             ) {
-                                items(list, key = { it.key }) { CardTile(it, Modifier.width(tile), onOpen) }
+                                items(list, key = { it.key }) { CardTile(it, Modifier.width(tile), onOpen, onSelect, selecting) }
                             }
                         }
                     }
@@ -297,18 +307,35 @@ private fun SectionHeader(title: String, count: Int) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CardTile(item: CardItem, modifier: Modifier, onOpen: (CardItem) -> Unit) {
+fun CardTile(
+    item: CardItem,
+    modifier: Modifier,
+    onOpen: (CardItem) -> Unit,
+    onSelect: ((CardItem) -> Unit)? = null,
+    selecting: Boolean = false,
+) {
     val shape = RoundedCornerShape(6.dp)
-    val warn = if (item.warn) Modifier.border(2.dp, MaterialTheme.colorScheme.error, shape) else Modifier
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val outline = when {
+        item.selected -> Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape)
+        item.warn -> Modifier.border(2.dp, MaterialTheme.colorScheme.error, shape)
+        else -> Modifier
+    }
     Box(
         modifier
             .aspectRatio(CARD_RATIO)
             .alpha(if (item.dim) 0.5f else 1f)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(warn)
-            .clickable { onOpen(item) }
+            .then(outline)
+            .hoverable(interaction)
+            .combinedClickable(
+                onClick = { onOpen(item) },
+                onLongClick = onSelect?.let { select -> { select(item) } },
+            )
     ) {
         val hiRes = LocalHiResImages.current
         val url = (if (hiRes) largeImage(item.card.imageNormal) else item.card.imageNormal) ?: item.card.imageSmall
@@ -367,11 +394,35 @@ fun CardTile(item: CardItem, modifier: Modifier, onOpen: (CardItem) -> Unit) {
                 )
             }
         }
+        if (onSelect != null && (selecting || hovered || item.selected)) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (item.selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f))
+                    .border(2.dp, Color.White, CircleShape)
+                    .clickable { onSelect(item) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (item.selected) {
+                    Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun BinderView(items: List<CardItem>, onOpen: (CardItem) -> Unit, spread: Boolean, bottomPadding: Dp) {
+private fun BinderView(
+    items: List<CardItem>,
+    onOpen: (CardItem) -> Unit,
+    onSelect: ((CardItem) -> Unit)?,
+    selecting: Boolean,
+    spread: Boolean,
+    bottomPadding: Dp,
+) {
     val perPage = 9
     val pagesPerView = if (spread) 2 else 1
     val totalPages = maxOf((items.size + perPage - 1) / perPage, 1)
@@ -402,7 +453,7 @@ private fun BinderView(items: List<CardItem>, onOpen: (CardItem) -> Unit, spread
                     for (p in 0 until pagesPerView) {
                         val page = view * pagesPerView + p
                         if (page < totalPages) {
-                            BinderPage(items, page, tile, gap, onOpen)
+                            BinderPage(items, page, tile, gap, onOpen, onSelect, selecting)
                         }
                     }
                 }
@@ -421,14 +472,22 @@ private fun BinderView(items: List<CardItem>, onOpen: (CardItem) -> Unit, spread
 }
 
 @Composable
-private fun BinderPage(items: List<CardItem>, page: Int, tile: Dp, gap: Dp, onOpen: (CardItem) -> Unit) {
+private fun BinderPage(
+    items: List<CardItem>,
+    page: Int,
+    tile: Dp,
+    gap: Dp,
+    onOpen: (CardItem) -> Unit,
+    onSelect: ((CardItem) -> Unit)?,
+    selecting: Boolean,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         for (r in 0 until 3) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (c in 0 until 3) {
                     val i = page * 9 + r * 3 + c
                     if (i < items.size) {
-                        CardTile(items[i], Modifier.width(tile), onOpen)
+                        CardTile(items[i], Modifier.width(tile), onOpen, onSelect, selecting)
                     } else {
                         Box(
                             Modifier

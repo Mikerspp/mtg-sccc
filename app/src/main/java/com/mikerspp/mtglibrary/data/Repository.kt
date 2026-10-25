@@ -386,6 +386,38 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         merged.tombstones.forEach { dao.upsertTombstone(TombstoneEntity(it.kind, it.key, it.deletedAt)) }
     }
 
+    suspend fun removeEntries(ids: Collection<String>): List<EntryEntity> = db.withTransaction {
+        ids.mapNotNull { id -> dao.entry(id)?.also { dropEntry(id) } }
+    }
+
+    suspend fun restoreEntries(list: List<EntryEntity>) = db.withTransaction {
+        list.forEach { putEntry(it) }
+    }
+
+    suspend fun markFoil(ids: Collection<String>): List<EntryEntity> = db.withTransaction {
+        ids.mapNotNull { id ->
+            dao.entry(id)?.takeIf { it.quantity > 0 }?.also {
+                putEntry(it.copy(quantity = 0, foilQuantity = it.foilQuantity + it.quantity))
+            }
+        }
+    }
+
+    suspend fun addCardsToDeck(deckId: Long, ids: Collection<String>): Int = db.withTransaction {
+        val cards = ids.toList().chunked(500).flatMap { dao.cardsByIds(it) }.distinctBy { it.oracleId }
+        cards.forEach { addToDeck(deckId, it) }
+        cards.size
+    }
+
+    suspend fun createDeckWith(name: String, commander: Boolean, ids: Collection<String>, commanders: List<String>): Long =
+        db.withTransaction {
+            val id = createDeck(name, commander)
+            addCardsToDeck(id, ids)
+            commanders.take(2).forEach { setCommander(id, it, true) }
+            id
+        }
+
+    suspend fun cardsFor(ids: Collection<String>): List<CardEntity> = ids.toList().chunked(500).flatMap { dao.cardsByIds(it) }
+
     suspend fun snapshotSince(since: Long): SyncState {
         val decks = dao.allDecks()
         val uidById = decks.associate { it.id to it.uid }

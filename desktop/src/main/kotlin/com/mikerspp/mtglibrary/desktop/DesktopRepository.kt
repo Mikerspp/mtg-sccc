@@ -317,6 +317,40 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         }
     }
 
+    fun removeEntries(ids: Collection<String>): List<SyncEntry> {
+        val before = ids.mapNotNull { lib.value.entries[it] }
+        val t = now()
+        mutate { l -> ids.fold(l) { acc, id -> if (id in acc.entries) acc.dropEntry(id, t) else acc } }
+        return before
+    }
+
+    fun restoreEntries(list: List<SyncEntry>) {
+        val t = now()
+        mutate { l -> list.fold(l) { acc, e -> acc.putEntry(e.copy(updatedAt = t)) } }
+    }
+
+    fun markFoil(ids: Collection<String>): List<SyncEntry> {
+        val before = ids.mapNotNull { lib.value.entries[it] }.filter { it.quantity > 0 }
+        val t = now()
+        mutate { l ->
+            before.fold(l) { acc, e -> acc.putEntry(e.copy(quantity = 0, foilQuantity = e.foilQuantity + e.quantity, updatedAt = t)) }
+        }
+        return before
+    }
+
+    fun addCardsToDeck(uid: String, ids: Collection<String>): Int {
+        val cards = ids.mapNotNull { lib.value.cards[it] }.distinctBy { it.oracleId }
+        cards.forEach { addToDeck(uid, it) }
+        return cards.size
+    }
+
+    fun createDeckWith(name: String, commander: Boolean, ids: Collection<String>, commanders: List<String>): String {
+        val uid = createDeck(name, commander)
+        addCardsToDeck(uid, ids)
+        commanders.take(2).forEach { setCommander(uid, it, true) }
+        return uid
+    }
+
     fun mergeIncoming(remote: SyncState, since: Long?): Pair<SyncState, Long> {
         lib.update { it.mergeDelta(remote) }
         scheduleSave()

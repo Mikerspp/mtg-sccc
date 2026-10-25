@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -102,6 +104,11 @@ fun main() {
             title = "MTG Library",
             state = rememberWindowState(width = 1320.dp, height = 860.dp),
             icon = rememberVectorPainter(Icons.Default.Style),
+            onPreviewKeyEvent = { e ->
+                KeyMods.ctrl = e.isCtrlPressed
+                KeyMods.shift = e.isShiftPressed
+                false
+            },
         ) {
             AppTheme(settings.theme) { Shell(app) }
         }
@@ -139,6 +146,7 @@ private enum class Page { LIBRARY, DECKS, SYNC }
 @Composable
 private fun Shell(app: DesktopApp) {
     var page by remember { mutableStateOf(Page.LIBRARY) }
+    var deckToOpen by remember { mutableStateOf<String?>(null) }
     var themeMenu by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxSize()) {
@@ -186,8 +194,11 @@ private fun Shell(app: DesktopApp) {
                     .background(MaterialTheme.colorScheme.background)
             ) {
                 when (page) {
-                    Page.LIBRARY -> LibraryPage(app.repo)
-                    Page.DECKS -> DecksPage(app.repo)
+                    Page.LIBRARY -> LibraryPage(app.repo, onOpenDeck = { uid ->
+                        deckToOpen = uid
+                        page = Page.DECKS
+                    })
+                    Page.DECKS -> DecksPage(app.repo, open = deckToOpen, onOpened = { deckToOpen = null })
                     Page.SYNC -> SyncPage(app.server, app.settings)
                 }
             }

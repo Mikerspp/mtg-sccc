@@ -149,7 +149,11 @@ private fun AppNav() {
                 .consumeWindowInsets(padding),
         ) {
             composable("collection") {
-                CollectionScreen(onCard = { nav.navigate("card/$it") }, onSync = { nav.navigate("sync") })
+                CollectionScreen(
+                    onCard = { nav.navigate("card/$it") },
+                    onSync = { nav.navigate("sync") },
+                    onDeck = { nav.navigate("deck/$it") },
+                )
             }
             composable("sync") {
                 SyncScreen(onBack = { nav.popBackStack() })
