@@ -16,7 +16,7 @@ import com.mikerspp.mtglibrary.trade.WantEntity
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

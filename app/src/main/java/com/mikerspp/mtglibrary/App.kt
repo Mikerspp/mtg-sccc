@@ -18,6 +18,7 @@ import com.mikerspp.mtglibrary.data.Scryfall
 import com.mikerspp.mtglibrary.data.USER_AGENT
 import com.mikerspp.mtglibrary.sync.SyncClient
 import com.mikerspp.mtglibrary.trade.MIGRATION_4_5
+import com.mikerspp.mtglibrary.trade.MIGRATION_5_6
 import com.mikerspp.mtglibrary.trade.TradeLink
 import com.mikerspp.mtglibrary.trade.TradeStore
 import com.mikerspp.mtglibrary.ui.ThemeState
@@ -29,7 +30,7 @@ import okhttp3.OkHttpClient
 class App : Application(), SingletonImageLoader.Factory {
     private val db: AppDatabase by lazy {
         Room.databaseBuilder(this, AppDatabase::class.java, "mtg.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
     }
 

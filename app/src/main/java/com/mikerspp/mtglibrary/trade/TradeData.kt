@@ -12,15 +12,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mikerspp.mtglibrary.data.CardEntity
 import kotlinx.coroutines.flow.Flow
 
-const val STATUS_PENDING = "pending"
-const val STATUS_DONE = "done"
-const val STATUS_CANCELLED = "cancelled"
-
 @Entity(tableName = "trade_binder")
 data class BinderEntity(
     @PrimaryKey val cardId: String,
     val quantity: Int,
     val foilQuantity: Int,
+    val updatedAt: Long = 0,
 )
 
 @Entity(tableName = "wants")
@@ -28,6 +25,7 @@ data class WantEntity(
     @PrimaryKey val oracleId: String,
     val cardId: String,
     val addedAt: Long,
+    val updatedAt: Long = 0,
 )
 
 @Entity(tableName = "friends")
@@ -46,6 +44,7 @@ data class TradeEntity(
     val status: String,
     val createdAt: Long,
     val closedAt: Long?,
+    val updatedAt: Long = 0,
 )
 
 @Entity(tableName = "trade_lines", primaryKeys = ["tradeId", "cardId", "foil", "outgoing"])
@@ -143,8 +142,23 @@ interface TradeDao {
     @Upsert
     suspend fun putTrade(t: TradeEntity)
 
-    @Query("UPDATE trades SET status = :status, closedAt = :at WHERE id = :id")
+    @Query("UPDATE trades SET status = :status, closedAt = :at, updatedAt = :at WHERE id = :id")
     suspend fun close(id: String, status: String, at: Long)
+
+    @Query("SELECT * FROM trade_binder WHERE updatedAt > :since")
+    suspend fun binderSince(since: Long): List<BinderEntity>
+
+    @Query("SELECT * FROM wants WHERE updatedAt > :since")
+    suspend fun wantsSince(since: Long): List<WantEntity>
+
+    @Query("SELECT * FROM trades WHERE updatedAt > :since")
+    suspend fun tradesSince(since: Long): List<TradeEntity>
+
+    @Query("SELECT * FROM wants WHERE oracleId = :oracleId")
+    suspend fun want(oracleId: String): WantEntity?
+
+    @Upsert
+    suspend fun upsertLines(lines: List<TradeLineEntity>)
 
     @Insert
     suspend fun insertLines(lines: List<TradeLineEntity>)
@@ -163,6 +177,16 @@ interface TradeDao {
 
     @Query("SELECT l.* FROM trade_lines l JOIN trades t ON t.id = l.tradeId WHERE t.status = 'pending' AND l.outgoing = 1")
     suspend fun lockedLinesNow(): List<TradeLineEntity>
+}
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val now = System.currentTimeMillis()
+        listOf("trade_binder", "wants", "trades").forEach { table ->
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE `$table` SET `updatedAt` = $now")
+        }
+    }
 }
 
 val MIGRATION_4_5 = object : Migration(4, 5) {

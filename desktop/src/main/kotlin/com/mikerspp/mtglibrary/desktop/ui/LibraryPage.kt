@@ -140,6 +140,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     val view = rememberViewState("library")
 
     val decks by repo.decks.collectAsState()
+    val locked by repo.locked.collectAsState()
     var selection by remember { mutableStateOf(setOf<String>()) }
     var anchor by remember { mutableStateOf<String?>(null) }
     var makeDeck by remember { mutableStateOf(false) }
@@ -148,8 +149,17 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     var undo by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val shown = remember(owned, filters) { applyFilters(owned, filters) }
     val selecting = selection.isNotEmpty()
-    val items = remember(shown, selection) {
-        shown.map { CardItem(it.card.id, it.card, it.total, foil = it.foilQuantity, selected = it.card.id in selection) }
+    val items = remember(shown, selection, locked) {
+        shown.map {
+            CardItem(
+                it.card.id,
+                it.card,
+                it.total,
+                foil = it.foilQuantity,
+                selected = it.card.id in selection,
+                pending = locked[it.card.id] ?: 0,
+            )
+        }
     }
     val ids = remember(items) { items.map { it.card.id } }
 
@@ -209,6 +219,12 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                         undo = if (before.isEmpty()) null else "Marked ${before.size} as foil" to { repo.restoreEntries(before) }
                         message = if (before.isEmpty()) "Already foil" else null
                     }) { Text("✦ Mark foil") }
+                    OutlinedButton(onClick = {
+                        val n = repo.markForTrade(selection)
+                        selection = emptySet()
+                        undo = null
+                        message = "$n ${if (n == 1) "card" else "cards"} in your trade binder"
+                    }) { Text("For trade") }
                     TextButton(
                         onClick = { confirmRemove = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -312,7 +328,15 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                 emptyText = if (owned.isEmpty()) "No cards yet. Scan on the phone and sync, or use Add card." else "No cards match.",
                 bottomPadding = 16.dp,
             ) { item ->
-                CardRow(item.card, item.quantity, item.foil, item.selected, onLongClick = { toggle(item.card.id) }, onClick = { click(item) })
+                CardRow(
+                    item.card,
+                    item.quantity,
+                    item.foil,
+                    item.selected,
+                    onLongClick = { toggle(item.card.id) },
+                    pending = item.pending,
+                    onClick = { click(item) },
+                )
             }
         }
         selected?.let { id ->

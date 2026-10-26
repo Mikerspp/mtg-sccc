@@ -80,6 +80,7 @@ fun CardDetail(
 ) {
     val lib by repo.lib.collectAsState()
     val decks by repo.decks.collectAsState()
+    val locked by repo.locked.collectAsState()
     val card = lib.cards[cardId]
     var showPrints by remember { mutableStateOf(false) }
     var deckMenu by remember { mutableStateOf(false) }
@@ -183,6 +184,35 @@ fun CardDetail(
                     }
                 }
             }
+        }
+        val wanted = card.oracleId in lib.wants
+        OutlinedButton(
+            onClick = { if (wanted) repo.removeWant(card.oracleId) else repo.addWant(card) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (wanted) "Remove from wants" else "Add to wants") }
+        if (normal + foils > 0) {
+            val b = lib.binder[card.id]
+            val forTrade = minOf(b?.quantity ?: 0, normal)
+            val forTradeFoil = minOf(b?.foilQuantity ?: 0, foils)
+            val lockedHere = locked[card.id] ?: 0
+            HorizontalDivider()
+            Text("Trade binder", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (normal > 0) {
+                Stepper("For trade", forTrade,
+                    onMinus = { repo.setForTrade(card.id, forTrade - 1, forTradeFoil) },
+                    onPlus = { if (forTrade < normal) repo.setForTrade(card.id, forTrade + 1, forTradeFoil) },
+                )
+            }
+            if (foils > 0) {
+                Stepper("✦ For trade", forTradeFoil,
+                    onMinus = { repo.setForTrade(card.id, forTrade, forTradeFoil - 1) },
+                    onPlus = { if (forTradeFoil < foils) repo.setForTrade(card.id, forTrade, forTradeFoil + 1) },
+                )
+            }
+            if (lockedHere > 0) {
+                Text("$lockedHere locked in a pending trade", color = MaterialTheme.colorScheme.tertiary)
+            }
+            HorizontalDivider()
         }
         if (normal + foils > 0) {
             TextButton(

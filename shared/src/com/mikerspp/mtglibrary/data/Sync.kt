@@ -6,10 +6,16 @@ import org.json.JSONObject
 const val SYNC_PORT = 8765
 const val SYNC_SERVICE = "_mtglib._tcp"
 
+const val STATUS_PENDING = "pending"
+const val STATUS_DONE = "done"
+const val STATUS_CANCELLED = "cancelled"
+
 object Kinds {
     const val ENTRY = "entry"
     const val DECK = "deck"
     const val DECK_CARD = "deck_card"
+    const val BINDER = "binder"
+    const val WANT = "want"
 }
 
 data class SyncEntry(
@@ -45,12 +51,45 @@ fun deckCardKey(deckUid: String, oracleId: String) = "$deckUid|$oracleId"
 
 data class Tombstone(val kind: String, val key: String, val deletedAt: Long)
 
+data class SyncBinder(val cardId: String, val quantity: Int, val foilQuantity: Int, val updatedAt: Long)
+
+data class SyncWant(val oracleId: String, val cardId: String, val addedAt: Long, val updatedAt: Long)
+
+data class SyncTradeLine(val cardId: String, val foil: Boolean, val outgoing: Boolean, val quantity: Int)
+
+data class SyncTrade(
+    val id: String,
+    val friendId: String,
+    val friendName: String,
+    val status: String,
+    val createdAt: Long,
+    val closedAt: Long?,
+    val updatedAt: Long,
+    val lines: List<SyncTradeLine>,
+)
+
+fun tradeWins(remote: SyncTrade, local: SyncTrade?): Boolean = when {
+    local == null -> true
+    local.status != STATUS_PENDING && remote.status == STATUS_PENDING -> false
+    local.status == STATUS_PENDING && remote.status != STATUS_PENDING -> true
+    else -> remote.updatedAt > local.updatedAt
+}
+
+fun lockedByCard(trades: Collection<SyncTrade>): Map<String, Int> =
+    trades.filter { it.status == STATUS_PENDING }
+        .flatMap { t -> t.lines.filter { it.outgoing } }
+        .groupBy { it.cardId }
+        .mapValues { (_, l) -> l.sumOf { it.quantity } }
+
 data class SyncState(
     val cards: List<CardEntity> = emptyList(),
     val entries: List<SyncEntry> = emptyList(),
     val decks: List<SyncDeck> = emptyList(),
     val deckCards: List<SyncDeckCard> = emptyList(),
     val tombstones: List<Tombstone> = emptyList(),
+    val binder: List<SyncBinder> = emptyList(),
+    val wants: List<SyncWant> = emptyList(),
+    val trades: List<SyncTrade> = emptyList(),
 )
 
 fun mergeStates(a: SyncState, b: SyncState): SyncState {
@@ -72,13 +111,21 @@ fun mergeStates(a: SyncState, b: SyncState): SyncState {
     val deckCards = pick(a.deckCards + b.deckCards, Kinds.DECK_CARD, { it.key }, { it.updatedAt })
         .filter { it.deckUid in liveDecks }
 
+    val binder = pick(a.binder + b.binder, Kinds.BINDER, { it.cardId }, { it.updatedAt })
+    val wants = pick(a.wants + b.wants, Kinds.WANT, { it.oracleId }, { it.updatedAt })
+    val trades = (a.trades + b.trades).groupBy { it.id }.values.map { list ->
+        list.reduce { best, t -> if (tradeWins(t, best)) t else best }
+    }
+
     val live = mapOf(
         Kinds.ENTRY to entries.map { it.cardId }.toSet(),
         Kinds.DECK to liveDecks,
         Kinds.DECK_CARD to deckCards.map { it.key }.toSet(),
+        Kinds.BINDER to binder.map { it.cardId }.toSet(),
+        Kinds.WANT to wants.map { it.oracleId }.toSet(),
     )
     val tombstones = stones.values.filter { s -> s.key !in (live[s.kind] ?: emptySet()) }
-    return SyncState(cards, entries, decks, deckCards, tombstones)
+    return SyncState(cards, entries, decks, deckCards, tombstones, binder, wants, trades)
 }
 
 object SyncCodec {
@@ -114,6 +161,37 @@ object SyncCodec {
         }))
         .put("tombstones", JSONArray(s.tombstones.map { t ->
             JSONObject().put("kind", t.kind).put("key", t.key).put("deletedAt", t.deletedAt)
+        }))
+        .put("binder", JSONArray(s.binder.map { b ->
+            JSONObject()
+                .put("cardId", b.cardId)
+                .put("quantity", b.quantity)
+                .put("foilQuantity", b.foilQuantity)
+                .put("updatedAt", b.updatedAt)
+        }))
+        .put("wants", JSONArray(s.wants.map { w ->
+            JSONObject()
+                .put("oracleId", w.oracleId)
+                .put("cardId", w.cardId)
+                .put("addedAt", w.addedAt)
+                .put("updatedAt", w.updatedAt)
+        }))
+        .put("trades", JSONArray(s.trades.map { t ->
+            JSONObject()
+                .put("id", t.id)
+                .put("friendId", t.friendId)
+                .put("friendName", t.friendName)
+                .put("status", t.status)
+                .put("createdAt", t.createdAt)
+                .put("closedAt", t.closedAt ?: JSONObject.NULL)
+                .put("updatedAt", t.updatedAt)
+                .put("lines", JSONArray(t.lines.map { l ->
+                    JSONObject()
+                        .put("cardId", l.cardId)
+                        .put("foil", l.foil)
+                        .put("outgoing", l.outgoing)
+                        .put("quantity", l.quantity)
+                }))
         }))
         .toString()
 
@@ -153,6 +231,26 @@ object SyncCodec {
             },
             tombstones = o.objects("tombstones").map { t ->
                 Tombstone(t.getString("kind"), t.getString("key"), t.optLong("deletedAt"))
+            },
+            binder = o.objects("binder").map { b ->
+                SyncBinder(b.getString("cardId"), b.optInt("quantity"), b.optInt("foilQuantity"), b.optLong("updatedAt"))
+            },
+            wants = o.objects("wants").map { w ->
+                SyncWant(w.getString("oracleId"), w.optString("cardId"), w.optLong("addedAt"), w.optLong("updatedAt"))
+            },
+            trades = o.objects("trades").map { t ->
+                SyncTrade(
+                    id = t.getString("id"),
+                    friendId = t.optString("friendId"),
+                    friendName = t.optString("friendName"),
+                    status = t.optString("status", STATUS_PENDING),
+                    createdAt = t.optLong("createdAt"),
+                    closedAt = if (t.isNull("closedAt")) null else t.optLong("closedAt"),
+                    updatedAt = t.optLong("updatedAt"),
+                    lines = t.objects("lines").map { l ->
+                        SyncTradeLine(l.getString("cardId"), l.optBoolean("foil"), l.optBoolean("outgoing"), l.optInt("quantity"))
+                    },
+                )
             },
         )
     }

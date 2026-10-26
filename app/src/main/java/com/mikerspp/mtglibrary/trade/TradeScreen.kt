@@ -64,6 +64,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
+import com.mikerspp.mtglibrary.data.STATUS_DONE
+import com.mikerspp.mtglibrary.data.STATUS_PENDING
 import com.mikerspp.mtglibrary.tradeLink
 import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.AddByNameDialog

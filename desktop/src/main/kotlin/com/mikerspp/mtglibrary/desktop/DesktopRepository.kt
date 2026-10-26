@@ -8,7 +8,13 @@ import com.mikerspp.mtglibrary.data.ImportPlan
 import com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
 import com.mikerspp.mtglibrary.data.FORMAT_NORMAL
 import com.mikerspp.mtglibrary.data.OwnedCard
+import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
+import com.mikerspp.mtglibrary.data.STATUS_DONE
+import com.mikerspp.mtglibrary.data.STATUS_PENDING
 import com.mikerspp.mtglibrary.data.Scryfall
+import com.mikerspp.mtglibrary.data.SyncBinder
+import com.mikerspp.mtglibrary.data.SyncWant
+import com.mikerspp.mtglibrary.data.lockedByCard
 import com.mikerspp.mtglibrary.data.SyncCodec
 import com.mikerspp.mtglibrary.data.SyncDeck
 import com.mikerspp.mtglibrary.data.SyncDeckCard
@@ -76,6 +82,11 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    val locked: StateFlow<Map<String, Int>> = lib
+        .map { lockedByCard(it.trades.values) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
     fun deckLines(uid: String): Flow<List<DeckLine>> = lib.map { lines(it, uid) }.flowOn(Dispatchers.Default)
 
     private fun now() = System.currentTimeMillis()
@@ -126,6 +137,15 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         return out
     }
 
+    private fun deckCounts(l: Lib): Map<String, Int> {
+        val out = HashMap(ownedCounts(l))
+        lockedByCard(l.trades.values).forEach { (cardId, q) ->
+            val oracle = l.cards[cardId]?.oracleId ?: return@forEach
+            out[oracle] = maxOf((out[oracle] ?: 0) - q, 0)
+        }
+        return out
+    }
+
     private fun ownedPrinting(l: Lib): Map<String, CardEntity> {
         val best = HashMap<String, Pair<CardEntity, Int>>()
         l.entries.values.forEach { e ->
@@ -138,7 +158,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     }
 
     private fun summaries(l: Lib): List<DeckInfo> {
-        val counts = ownedCounts(l)
+        val counts = deckCounts(l)
         val byOracle = l.cards.values.associateBy { it.oracleId }
         val cardsByDeck = l.deckCards.values.groupBy { it.deckUid }
         return l.decks.values.map { d ->
@@ -160,7 +180,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     }
 
     private fun lines(l: Lib, uid: String): List<DeckLine> {
-        val counts = ownedCounts(l)
+        val counts = deckCounts(l)
         val printing = ownedPrinting(l)
         return l.deckCards.values.filter { it.deckUid == uid }.mapNotNull { dc ->
             val card = printing[dc.oracleId] ?: l.cards[dc.cardId] ?: return@mapNotNull null
@@ -363,6 +383,63 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         addCardsToDeck(uid, ids)
         commanders.take(2).forEach { setCommander(uid, it, true) }
         return uid
+    }
+
+    fun setForTrade(cardId: String, normal: Int, foil: Int) {
+        val t = now()
+        mutate { l -> writeBinder(l, cardId, normal, foil, t) }
+    }
+
+    private fun writeBinder(l: Lib, cardId: String, normal: Int, foil: Int, t: Long): Lib =
+        if (normal <= 0 && foil <= 0) {
+            if (cardId in l.binder) l.dropBinder(cardId, t) else l
+        } else {
+            l.putBinder(SyncBinder(cardId, normal.coerceAtLeast(0), foil.coerceAtLeast(0), t))
+        }
+
+    fun markForTrade(ids: Collection<String>): Int {
+        val t = now()
+        val chosen = ids.mapNotNull { lib.value.entries[it] }.filter { it.quantity + it.foilQuantity > 0 }
+        mutate { l -> chosen.fold(l) { acc, e -> writeBinder(acc, e.cardId, e.quantity, e.foilQuantity, t) } }
+        return chosen.size
+    }
+
+    fun addWant(card: CardEntity) {
+        val t = now()
+        mutate { l -> l.putCard(card).putWant(SyncWant(card.oracleId, card.id, l.wants[card.oracleId]?.addedAt ?: t, t)) }
+    }
+
+    fun removeWant(oracleId: String) {
+        val t = now()
+        mutate { l -> if (oracleId in l.wants) l.dropWant(oracleId, t) else l }
+    }
+
+    fun completeTrade(id: String) {
+        val trade = lib.value.trades[id] ?: return
+        if (trade.status != STATUS_PENDING) return
+        trade.lines.forEach { line ->
+            if (line.outgoing) {
+                add(line.cardId, -line.quantity, foil = line.foil)
+                val t = now()
+                mutate { l ->
+                    val b = l.binder[line.cardId] ?: return@mutate l
+                    val normal = if (line.foil) b.quantity else b.quantity - line.quantity
+                    val foil = if (line.foil) b.foilQuantity - line.quantity else b.foilQuantity
+                    writeBinder(l, line.cardId, normal, foil, t)
+                }
+            } else {
+                add(line.cardId, line.quantity, chosen = true, foil = line.foil)
+            }
+        }
+        val t = now()
+        mutate { l -> l.putTrade(trade.copy(status = STATUS_DONE, closedAt = t, updatedAt = t)) }
+    }
+
+    fun cancelTrade(id: String) {
+        val trade = lib.value.trades[id] ?: return
+        if (trade.status != STATUS_PENDING) return
+        val t = now()
+        mutate { l -> l.putTrade(trade.copy(status = STATUS_CANCELLED, closedAt = t, updatedAt = t)) }
     }
 
     fun mergeIncoming(remote: SyncState, since: Long?): Pair<SyncState, Long> {

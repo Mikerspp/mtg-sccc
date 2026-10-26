@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.Kinds
+import com.mikerspp.mtglibrary.data.SyncBinder
+import com.mikerspp.mtglibrary.data.SyncTrade
+import com.mikerspp.mtglibrary.data.SyncWant
+import com.mikerspp.mtglibrary.data.tradeWins
 import com.mikerspp.mtglibrary.data.SyncDeck
 import com.mikerspp.mtglibrary.data.SyncDeckCard
 import com.mikerspp.mtglibrary.data.SyncEntry
@@ -39,6 +43,7 @@ fun writeAtomically(file: File, text: String) {
 fun stoneKey(kind: String, key: String) = "$kind|$key"
 
 private const val CARD = "card"
+private const val TRADE = "trade"
 
 data class Lib(
     val cards: Map<String, CardEntity> = emptyMap(),
@@ -46,6 +51,9 @@ data class Lib(
     val decks: Map<String, SyncDeck> = emptyMap(),
     val deckCards: Map<String, SyncDeckCard> = emptyMap(),
     val tombstones: Map<String, Tombstone> = emptyMap(),
+    val binder: Map<String, SyncBinder> = emptyMap(),
+    val wants: Map<String, SyncWant> = emptyMap(),
+    val trades: Map<String, SyncTrade> = emptyMap(),
     val seq: Map<String, Long> = emptyMap(),
     val maxSeq: Long = 0,
 ) {
@@ -55,6 +63,9 @@ data class Lib(
         decks.values.toList(),
         deckCards.values.toList(),
         tombstones.values.toList(),
+        binder.values.toList(),
+        wants.values.toList(),
+        trades.values.toList(),
     )
 
     private fun bump(keys: List<String>): Lib {
@@ -112,6 +123,34 @@ data class Lib(
         ).bump(key)
     }
 
+    fun putBinder(b: SyncBinder): Lib {
+        val key = stoneKey(Kinds.BINDER, b.cardId)
+        return copy(binder = binder + (b.cardId to b), tombstones = tombstones - key).bump(key)
+    }
+
+    fun dropBinder(cardId: String, at: Long): Lib {
+        val key = stoneKey(Kinds.BINDER, cardId)
+        return copy(
+            binder = binder - cardId,
+            tombstones = tombstones + (key to Tombstone(Kinds.BINDER, cardId, at)),
+        ).bump(key)
+    }
+
+    fun putWant(w: SyncWant): Lib {
+        val key = stoneKey(Kinds.WANT, w.oracleId)
+        return copy(wants = wants + (w.oracleId to w), tombstones = tombstones - key).bump(key)
+    }
+
+    fun dropWant(oracleId: String, at: Long): Lib {
+        val key = stoneKey(Kinds.WANT, oracleId)
+        return copy(
+            wants = wants - oracleId,
+            tombstones = tombstones + (key to Tombstone(Kinds.WANT, oracleId, at)),
+        ).bump(key)
+    }
+
+    fun putTrade(t: SyncTrade): Lib = copy(trades = trades + (t.id to t)).bump(stoneKey(TRADE, t.id))
+
     private fun stoneTime(kind: String, key: String) = tombstones[stoneKey(kind, key)]?.deletedAt ?: -1L
 
     fun mergeDelta(remote: SyncState): Lib {
@@ -133,18 +172,34 @@ data class Lib(
             val cur = maxOf(l.deckCards[dc.key]?.updatedAt ?: -1L, l.stoneTime(Kinds.DECK_CARD, dc.key))
             if (dc.updatedAt > cur) l = l.putDeckCard(dc)
         }
+        remote.binder.forEach { b ->
+            val cur = maxOf(l.binder[b.cardId]?.updatedAt ?: -1L, l.stoneTime(Kinds.BINDER, b.cardId))
+            if (b.updatedAt > cur) l = l.putBinder(b)
+        }
+        remote.wants.forEach { w ->
+            val cur = maxOf(l.wants[w.oracleId]?.updatedAt ?: -1L, l.stoneTime(Kinds.WANT, w.oracleId))
+            if (w.updatedAt > cur) l = l.putWant(w)
+        }
+        remote.trades.forEach { t ->
+            val cur = l.trades[t.id]
+            if (tradeWins(t, cur)) l = l.putTrade(if (cur != null && t.lines.isEmpty()) t.copy(lines = cur.lines) else t)
+        }
         remote.tombstones.forEach { t ->
             if (t.deletedAt <= l.stoneTime(t.kind, t.key)) return@forEach
             val live = when (t.kind) {
                 Kinds.ENTRY -> l.entries[t.key]?.updatedAt
                 Kinds.DECK -> l.decks[t.key]?.updatedAt
                 Kinds.DECK_CARD -> l.deckCards[t.key]?.updatedAt
+                Kinds.BINDER -> l.binder[t.key]?.updatedAt
+                Kinds.WANT -> l.wants[t.key]?.updatedAt
                 else -> return@forEach
             }
             if (live == null || t.deletedAt >= live) {
                 l = when (t.kind) {
                     Kinds.ENTRY -> l.dropEntry(t.key, t.deletedAt)
                     Kinds.DECK -> l.dropDeck(t.key, t.deletedAt)
+                    Kinds.BINDER -> l.dropBinder(t.key, t.deletedAt)
+                    Kinds.WANT -> l.dropWant(t.key, t.deletedAt)
                     else -> l.dropDeckCard(t.key, t.deletedAt)
                 }
             }
@@ -159,9 +214,13 @@ data class Lib(
         val ds = (decks.values.filter { fresh(stoneKey(Kinds.DECK, it.uid)) } + dcs.mapNotNull { decks[it.deckUid] })
             .distinctBy { it.uid }
         val stones = tombstones.values.filter { fresh(stoneKey(it.kind, it.key)) }
-        val ids = es.map { it.cardId } + dcs.map { it.cardId }
+        val bs = binder.values.filter { fresh(stoneKey(Kinds.BINDER, it.cardId)) }
+        val ws = wants.values.filter { fresh(stoneKey(Kinds.WANT, it.oracleId)) }
+        val ts = trades.values.filter { fresh(stoneKey(TRADE, it.id)) }
+        val ids = es.map { it.cardId } + dcs.map { it.cardId } + bs.map { it.cardId } + ws.map { it.cardId } +
+            ts.flatMap { t -> t.lines.map { it.cardId } }
         val cs = (cards.values.filter { fresh(stoneKey(CARD, it.id)) } + ids.mapNotNull { cards[it] }).distinctBy { it.id }
-        return SyncState(cs, es, ds, dcs, stones)
+        return SyncState(cs, es, ds, dcs, stones, bs, ws, ts)
     }
 
     fun seqJson(): String = JSONObject()
@@ -177,6 +236,9 @@ fun SyncState.toLib(seqText: String?): Lib {
         decks = decks.associateBy { it.uid },
         deckCards = deckCards.associateBy { it.key },
         tombstones = tombstones.associateBy { stoneKey(it.kind, it.key) },
+        binder = binder.associateBy { it.cardId },
+        wants = wants.associateBy { it.oracleId },
+        trades = trades.associateBy { it.id },
     )
     val parsed = seqText?.let { runCatching { JSONObject(it) }.getOrNull() }
     if (parsed != null) {
@@ -190,6 +252,9 @@ fun SyncState.toLib(seqText: String?): Lib {
         base.entries.keys.map { stoneKey(Kinds.ENTRY, it) } +
         base.decks.keys.map { stoneKey(Kinds.DECK, it) } +
         base.deckCards.keys.map { stoneKey(Kinds.DECK_CARD, it) } +
+        base.binder.keys.map { stoneKey(Kinds.BINDER, it) } +
+        base.wants.keys.map { stoneKey(Kinds.WANT, it) } +
+        base.trades.keys.map { stoneKey(TRADE, it) } +
         base.tombstones.keys
     return base.copy(seq = keys.associateWith { 1L }, maxSeq = 1L)
 }

@@ -9,7 +9,12 @@ import androidx.compose.runtime.setValue
 import androidx.room.withTransaction
 import com.mikerspp.mtglibrary.data.AppDatabase
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.Kinds
 import com.mikerspp.mtglibrary.data.Repository
+import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
+import com.mikerspp.mtglibrary.data.STATUS_DONE
+import com.mikerspp.mtglibrary.data.STATUS_PENDING
+import com.mikerspp.mtglibrary.data.TombstoneEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -29,6 +34,7 @@ fun lineKey(cardId: String, foil: Boolean) = "$cardId|$foil"
 
 class TradeStore(context: Context, private val db: AppDatabase, private val repo: Repository) {
     private val dao = db.tradeDao()
+    private val mtg = db.dao()
     private val prefs = context.getSharedPreferences("trade", Context.MODE_PRIVATE)
 
     val myId: String = prefs.getString("id", null) ?: UUID.randomUUID().toString().replace("-", "").take(12).also {
@@ -79,24 +85,37 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
 
     fun binderFlow(cardId: String) = dao.binderFlow(cardId)
 
-    suspend fun setForTrade(cardId: String, normal: Int, foil: Int) {
-        if (normal <= 0 && foil <= 0) dao.dropBinder(cardId) else dao.putBinder(BinderEntity(cardId, normal.coerceAtLeast(0), foil.coerceAtLeast(0)))
-    }
-
-    suspend fun markForTrade(ids: Collection<String>): Int = db.withTransaction {
-        var n = 0
-        ids.forEach { id ->
-            val e = repo.entry(id) ?: return@forEach
-            if (e.quantity + e.foilQuantity > 0) {
-                dao.putBinder(BinderEntity(id, e.quantity, e.foilQuantity))
-                n++
+    private suspend fun writeBinder(cardId: String, normal: Int, foil: Int) {
+        if (normal <= 0 && foil <= 0) {
+            if (dao.binder(cardId) != null) {
+                dao.dropBinder(cardId)
+                mtg.upsertTombstone(TombstoneEntity(Kinds.BINDER, cardId, now()))
             }
+        } else {
+            dao.putBinder(BinderEntity(cardId, normal.coerceAtLeast(0), foil.coerceAtLeast(0), now()))
+            mtg.clearTombstone(Kinds.BINDER, cardId)
         }
-        n
     }
 
-    suspend fun unmarkForTrade(ids: Collection<String>) = db.withTransaction {
-        ids.forEach { dao.dropBinder(it) }
+    suspend fun setForTrade(cardId: String, normal: Int, foil: Int) {
+        writeBinder(cardId, normal, foil)
+        repo.notifyChanged()
+    }
+
+    suspend fun markForTrade(ids: Collection<String>): Int {
+        val n = db.withTransaction {
+            var n = 0
+            ids.forEach { id ->
+                val e = repo.entry(id) ?: return@forEach
+                if (e.quantity + e.foilQuantity > 0) {
+                    writeBinder(id, e.quantity, e.foilQuantity)
+                    n++
+                }
+            }
+            n
+        }
+        repo.notifyChanged()
+        return n
     }
 
     val wantCards: Flow<List<WantCard>> = dao.wantCards()
@@ -105,10 +124,18 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
 
     suspend fun addWant(card: CardEntity) {
         repo.cacheCard(card)
-        dao.putWant(WantEntity(card.oracleId, card.id, now()))
+        val old = dao.want(card.oracleId)
+        dao.putWant(WantEntity(card.oracleId, card.id, old?.addedAt ?: now(), now()))
+        mtg.clearTombstone(Kinds.WANT, card.oracleId)
+        repo.notifyChanged()
     }
 
-    suspend fun removeWant(oracleId: String) = dao.dropWant(oracleId)
+    suspend fun removeWant(oracleId: String) {
+        if (dao.want(oracleId) == null) return
+        dao.dropWant(oracleId)
+        mtg.upsertTombstone(TombstoneEntity(Kinds.WANT, oracleId, now()))
+        repo.notifyChanged()
+    }
 
     val friends: Flow<List<FriendEntity>> = dao.friends()
 
@@ -129,11 +156,11 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
         }
     }
 
-    suspend fun commit(tradeId: String, friendId: String, friendName: String, give: List<TradeLine>, get: List<TradeLine>) =
+    suspend fun commit(tradeId: String, friendId: String, friendName: String, give: List<TradeLine>, get: List<TradeLine>) {
         db.withTransaction {
             if (dao.trade(tradeId) != null) return@withTransaction
             repo.cacheCards((give + get).map { it.card }.distinctBy { it.id })
-            dao.putTrade(TradeEntity(tradeId, friendId, friendName, STATUS_PENDING, now(), null))
+            dao.putTrade(TradeEntity(tradeId, friendId, friendName, STATUS_PENDING, now(), null, now()))
             val lines = give.map { TradeLineEntity(tradeId, it.card.id, it.foil, true, it.quantity) } +
                 get.map { TradeLineEntity(tradeId, it.card.id, it.foil, false, it.quantity) }
             dao.insertLines(
@@ -142,28 +169,35 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
                 }
             )
         }
+        repo.notifyChanged()
+    }
 
-    suspend fun complete(tradeId: String) = db.withTransaction {
-        val t = dao.trade(tradeId) ?: return@withTransaction
-        if (t.status != STATUS_PENDING) return@withTransaction
-        dao.lines(tradeId).forEach { l ->
-            if (l.outgoing) {
-                repo.add(l.cardId, -l.quantity, foil = l.foil)
-                dao.binder(l.cardId)?.let { b ->
-                    val normal = if (l.foil) b.quantity else b.quantity - l.quantity
-                    val foil = if (l.foil) b.foilQuantity - l.quantity else b.foilQuantity
-                    setForTrade(l.cardId, normal, foil)
+    suspend fun complete(tradeId: String) {
+        db.withTransaction {
+            val t = dao.trade(tradeId) ?: return@withTransaction
+            if (t.status != STATUS_PENDING) return@withTransaction
+            dao.lines(tradeId).forEach { l ->
+                if (l.outgoing) {
+                    repo.add(l.cardId, -l.quantity, foil = l.foil)
+                    dao.binder(l.cardId)?.let { b ->
+                        val normal = if (l.foil) b.quantity else b.quantity - l.quantity
+                        val foil = if (l.foil) b.foilQuantity - l.quantity else b.foilQuantity
+                        writeBinder(l.cardId, normal, foil)
+                    }
+                } else {
+                    repo.add(l.cardId, l.quantity, chosen = true, foil = l.foil)
                 }
-            } else {
-                repo.add(l.cardId, l.quantity, chosen = true, foil = l.foil)
             }
+            dao.close(tradeId, STATUS_DONE, now())
         }
-        dao.close(tradeId, STATUS_DONE, now())
+        repo.notifyChanged()
     }
 
     suspend fun cancel(tradeId: String) {
         val t = dao.trade(tradeId) ?: return
-        if (t.status == STATUS_PENDING) dao.close(tradeId, STATUS_CANCELLED, now())
+        if (t.status != STATUS_PENDING) return
+        dao.close(tradeId, STATUS_CANCELLED, now())
+        repo.notifyChanged()
     }
 }
 

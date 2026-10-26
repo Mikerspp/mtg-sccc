@@ -144,11 +144,14 @@ class SyncServer(private val repo: DesktopRepository, private val settings: Sett
         ex.responseHeaders.set("X-Seq", seq.toString())
         lastSeen[device.token] = System.currentTimeMillis()
         settings.touch(device.token)
-        val sent = remote.entries.size + remote.decks.size + remote.deckCards.size + remote.tombstones.size
-        val got = reply.entries.size + reply.decks.size + reply.deckCards.size + reply.tombstones.size
+        val sent = changes(remote)
+        val got = changes(reply)
         if (since == null || sent > 0) log("${device.name}: sent $sent changes, received $got")
         return 200 to SyncCodec.encode(reply)
     }
+
+    private fun changes(s: com.mikerspp.mtglibrary.data.SyncState) =
+        s.entries.size + s.decks.size + s.deckCards.size + s.tombstones.size + s.binder.size + s.wants.size + s.trades.size
 
     private fun events(ex: HttpExchange): Pair<Int, String> {
         val device = device(ex) ?: return 401 to "{}"

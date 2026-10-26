@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -52,6 +53,7 @@ import com.mikerspp.mtglibrary.ui.LocalHiResImages
 import com.mikerspp.mtglibrary.desktop.ui.DecksPage
 import com.mikerspp.mtglibrary.desktop.ui.LibraryPage
 import com.mikerspp.mtglibrary.desktop.ui.SyncPage
+import com.mikerspp.mtglibrary.desktop.ui.TradePage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -141,7 +143,7 @@ fun AppTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
     }
 }
 
-private enum class Page { LIBRARY, DECKS, SYNC }
+private enum class Page { LIBRARY, DECKS, TRADE, SYNC }
 
 @Composable
 private fun Shell(app: DesktopApp) {
@@ -162,6 +164,12 @@ private fun Shell(app: DesktopApp) {
                     onClick = { page = Page.DECKS },
                     icon = { Icon(Icons.Default.Style, null) },
                     label = { Text("Decks") },
+                )
+                NavigationRailItem(
+                    selected = page == Page.TRADE,
+                    onClick = { page = Page.TRADE },
+                    icon = { Icon(Icons.Default.SwapHoriz, null) },
+                    label = { Text("Trade") },
                 )
                 NavigationRailItem(
                     selected = page == Page.SYNC,
@@ -199,6 +207,7 @@ private fun Shell(app: DesktopApp) {
                         page = Page.DECKS
                     })
                     Page.DECKS -> DecksPage(app.repo, open = deckToOpen, onOpened = { deckToOpen = null })
+                    Page.TRADE -> TradePage(app.repo)
                     Page.SYNC -> SyncPage(app.server, app.settings)
                 }
             }

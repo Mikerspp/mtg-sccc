@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
+import com.mikerspp.mtglibrary.trade.BinderEntity
+import com.mikerspp.mtglibrary.trade.TradeEntity
+import com.mikerspp.mtglibrary.trade.TradeLineEntity
+import com.mikerspp.mtglibrary.trade.WantEntity
 import org.json.JSONObject
 
 class Repository(private val db: AppDatabase, private val api: Scryfall) {
@@ -21,6 +25,10 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     private fun touched() {
         _changes.tryEmit(Unit)
     }
+
+    fun notifyChanged() = touched()
+
+    private val tdao get() = db.tradeDao()
 
     private suspend fun stone(kind: String, key: String) {
         dao.upsertTombstone(TombstoneEntity(kind, key, now()))
@@ -445,8 +453,22 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
             uidById[dc.deckId]?.let { SyncDeckCard(it, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt) }
         }
         val referenced = deckCards.map { it.deckUid }.toSet()
-        val ids = (entries.map { it.cardId } + deckCards.map { it.cardId }).distinct()
+        val binder = tdao.binderSince(since).map { SyncBinder(it.cardId, it.quantity, it.foilQuantity, it.updatedAt) }
+        val wants = tdao.wantsSince(since).map { SyncWant(it.oracleId, it.cardId, it.addedAt, it.updatedAt) }
+        val trades = tdao.tradesSince(since).map { t ->
+            SyncTrade(
+                t.id, t.friendId, t.friendName, t.status, t.createdAt, t.closedAt, t.updatedAt,
+                tdao.lines(t.id).map { SyncTradeLine(it.cardId, it.foil, it.outgoing, it.quantity) },
+            )
+        }
+        val ids = (
+            entries.map { it.cardId } + deckCards.map { it.cardId } + binder.map { it.cardId } + wants.map { it.cardId } +
+                trades.flatMap { t -> t.lines.map { it.cardId } }
+            ).distinct()
         return SyncState(
+            binder = binder,
+            wants = wants,
+            trades = trades,
             cards = ids.chunked(500).flatMap { dao.cardsByIds(it) },
             entries = entries.map {
                 SyncEntry(it.cardId, it.quantity, it.foilQuantity, it.printingChosen, it.addedAt, it.updatedAt)
@@ -516,9 +538,54 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 changed++
             }
         }
+        remote.binder.forEach { b ->
+            val local = tdao.binder(b.cardId)
+            if (b.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.BINDER, b.cardId))) {
+                tdao.putBinder(BinderEntity(b.cardId, b.quantity, b.foilQuantity, b.updatedAt))
+                dao.clearTombstone(Kinds.BINDER, b.cardId)
+                changed++
+            }
+        }
+        remote.wants.forEach { w ->
+            val local = tdao.want(w.oracleId)
+            if (w.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.WANT, w.oracleId))) {
+                tdao.putWant(WantEntity(w.oracleId, w.cardId, w.addedAt, w.updatedAt))
+                dao.clearTombstone(Kinds.WANT, w.oracleId)
+                changed++
+            }
+        }
+        remote.trades.forEach { t ->
+            val local = tdao.trade(t.id)
+            val localSync = local?.let {
+                SyncTrade(it.id, it.friendId, it.friendName, it.status, it.createdAt, it.closedAt, it.updatedAt, emptyList())
+            }
+            if (tradeWins(t, localSync)) {
+                tdao.putTrade(TradeEntity(t.id, t.friendId, t.friendName, t.status, t.createdAt, t.closedAt, t.updatedAt))
+                if (local == null) {
+                    tdao.upsertLines(t.lines.map { TradeLineEntity(t.id, it.cardId, it.foil, it.outgoing, it.quantity) })
+                }
+                changed++
+            }
+        }
         remote.tombstones.forEach { t ->
             if (t.deletedAt <= stoneTime(t.kind, t.key)) return@forEach
             when (t.kind) {
+                Kinds.BINDER -> {
+                    val local = tdao.binder(t.key)
+                    if (local != null && t.deletedAt < local.updatedAt) return@forEach
+                    if (local != null) {
+                        tdao.dropBinder(t.key)
+                        changed++
+                    }
+                }
+                Kinds.WANT -> {
+                    val local = tdao.want(t.key)
+                    if (local != null && t.deletedAt < local.updatedAt) return@forEach
+                    if (local != null) {
+                        tdao.dropWant(t.key)
+                        changed++
+                    }
+                }
                 Kinds.ENTRY -> {
                     val local = dao.entry(t.key)
                     if (local != null && t.deletedAt < local.updatedAt) return@forEach
