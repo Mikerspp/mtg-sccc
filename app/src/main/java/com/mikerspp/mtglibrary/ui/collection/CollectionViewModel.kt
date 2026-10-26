@@ -41,11 +41,12 @@ data class Filters(
     val mana: Int? = null,
     val set: String? = null,
     val unconfirmed: Boolean = false,
+    val legendary: Boolean = false,
     val foilOnly: Boolean = false,
     val sort: Sort = Sort.NAME,
 ) {
     val activeCount: Int
-        get() = listOf(colors.isNotEmpty(), types.isNotEmpty(), mana != null, set != null, unconfirmed, foilOnly).count { it }
+        get() = listOf(colors.isNotEmpty(), types.isNotEmpty(), legendary, mana != null, set != null, unconfirmed, foilOnly).count { it }
 }
 
 data class Removed(val name: String, val entry: EntryEntity)
@@ -153,6 +154,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
                 (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
                 (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
                 (f.set == null || c.setCode == f.set) &&
+                (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&
                 (!f.unconfirmed || !o.printingChosen) &&
                 (!f.foilOnly || o.foilQuantity > 0)
         }

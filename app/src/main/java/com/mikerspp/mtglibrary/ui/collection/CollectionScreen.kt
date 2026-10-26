@@ -372,6 +372,11 @@ private fun FilterSheet(
             }
             Label("Type")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = f.legendary,
+                    onClick = { onChange(f.copy(legendary = !f.legendary)) },
+                    label = { Text("Legendary") },
+                )
                 CARD_TYPES.forEach { t ->
                     FilterChip(
                         selected = t in f.types,

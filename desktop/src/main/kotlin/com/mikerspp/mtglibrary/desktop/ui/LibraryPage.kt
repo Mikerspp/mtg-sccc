@@ -86,6 +86,7 @@ data class Filters(
     val mana: Int? = null,
     val set: String? = null,
     val unconfirmed: Boolean = false,
+    val legendary: Boolean = false,
     val foilOnly: Boolean = false,
     val sort: Sort = Sort.NAME,
 )
@@ -100,6 +101,7 @@ fun applyFilters(all: List<OwnedCard>, f: Filters): List<OwnedCard> {
             (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
             (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
             (f.set == null || c.setCode == f.set) &&
+            (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&
             (!f.unconfirmed || !o.printingChosen) &&
             (!f.foilOnly || o.foilQuantity > 0)
     }
@@ -384,6 +386,11 @@ private fun FilterPanel(f: Filters, sets: List<Pair<String, String>>, onChange: 
         }
         Label("Type")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = f.legendary,
+                onClick = { onChange(f.copy(legendary = !f.legendary)) },
+                label = { Text("Legendary") },
+            )
             CARD_TYPES.forEach { t ->
                 FilterChip(
                     selected = t in f.types,
