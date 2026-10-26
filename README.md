@@ -6,7 +6,7 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Scan cards with the camera (on-device OCR). Reads name, plus set code and number for the exact printing. Bulk mode adds each card as you swap them.
 - Scan straight into a deck. Owned cards aren't duplicated unless you tap "+ Library copy".
 - Card data, images and EUR prices from Scryfall.
-- Search and filter by name, color, type, mana value, set.
+- Search and filter by name, color, type, creature type, mana value, set.
 - Pick the exact printing later.
 - Views: list, gallery, binder pages, shelves. Rows tinted by card colors.
 - Swipe left/right on a card page to move through the list.

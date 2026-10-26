@@ -325,7 +325,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
         }
     }
 
-    if (sheet) FilterSheet(filters, ui.sets, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
+    if (sheet) FilterSheet(filters, ui.sets, ui.creatureTypes, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
     if (addDialog) AddByNameDialog(onDismiss = { addDialog = false })
     if (themeDialog) ThemeDialog(onDismiss = { themeDialog = false })
     if (makeDeck) {
@@ -368,6 +368,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
 private fun FilterSheet(
     f: Filters,
     sets: List<Pair<String, String>>,
+    creatureTypes: List<Pair<String, Int>>,
     onChange: (Filters) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -399,9 +400,21 @@ private fun FilterSheet(
                 CARD_TYPES.forEach { t ->
                     FilterChip(
                         selected = t in f.types,
-                        onClick = { onChange(f.copy(types = f.types.toggle(t))) },
+                        onClick = { onChange(f.withType(t)) },
                         label = { Text(t) },
                     )
+                }
+            }
+            if ("Creature" in f.types && creatureTypes.isNotEmpty()) {
+                Label("Creature type")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    creatureTypes.forEach { (t, n) ->
+                        FilterChip(
+                            selected = t in f.creatureTypes,
+                            onClick = { onChange(f.copy(creatureTypes = f.creatureTypes.toggle(t))) },
+                            label = { Text("$t $n") },
+                        )
+                    }
                 }
             }
             Label("Mana value")
@@ -461,3 +474,8 @@ private fun Label(text: String) {
 }
 
 private fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
+
+private fun Filters.withType(t: String): Filters {
+    val next = types.toggle(t)
+    return copy(types = next, creatureTypes = if ("Creature" in next) creatureTypes else emptySet())
+}

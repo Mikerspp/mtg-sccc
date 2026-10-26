@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mikerspp.mtglibrary.data.EntryEntity
+import com.mikerspp.mtglibrary.data.creatureTypeCounts
 import com.mikerspp.mtglibrary.data.matchesColors
+import com.mikerspp.mtglibrary.data.matchesCreatureTypes
 import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.data.value
@@ -38,6 +40,7 @@ data class Filters(
     val query: String = "",
     val colors: Set<Char> = emptySet(),
     val types: Set<String> = emptySet(),
+    val creatureTypes: Set<String> = emptySet(),
     val mana: Int? = null,
     val set: String? = null,
     val unconfirmed: Boolean = false,
@@ -46,7 +49,9 @@ data class Filters(
     val sort: Sort = Sort.NAME,
 ) {
     val activeCount: Int
-        get() = listOf(colors.isNotEmpty(), types.isNotEmpty(), legendary, mana != null, set != null, unconfirmed, foilOnly).count { it }
+        get() = listOf(
+            colors.isNotEmpty(), types.isNotEmpty(), creatureTypes.isNotEmpty(), legendary, mana != null, set != null, unconfirmed, foilOnly,
+        ).count { it }
 }
 
 data class Removed(val name: String, val entry: EntryEntity)
@@ -57,6 +62,7 @@ data class CollectionUi(
     val unique: Int = 0,
     val value: Double = 0.0,
     val sets: List<Pair<String, String>> = emptyList(),
+    val creatureTypes: List<Pair<String, Int>> = emptyList(),
     val totalCopies: Int = 0,
     val loaded: Boolean = false,
 )
@@ -152,6 +158,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
             (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
                 matchesColors(c.colors, f.colors) &&
                 (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
+                matchesCreatureTypes(c.typeLine, f.creatureTypes) &&
                 (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
                 (f.set == null || c.setCode == f.set) &&
                 (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&
@@ -171,6 +178,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
             unique = sorted.size,
             value = sorted.sumOf { it.value },
             sets = all.map { it.card.setCode to it.card.setName }.distinct().sortedBy { it.second },
+            creatureTypes = creatureTypeCounts(all.map { it.card }),
             totalCopies = all.sumOf { it.total },
             loaded = true,
         )

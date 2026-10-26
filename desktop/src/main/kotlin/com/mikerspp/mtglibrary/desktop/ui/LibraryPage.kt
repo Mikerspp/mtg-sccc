@@ -49,7 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mikerspp.mtglibrary.data.OwnedCard
+import com.mikerspp.mtglibrary.data.creatureTypeCounts
 import com.mikerspp.mtglibrary.data.matchesColors
+import com.mikerspp.mtglibrary.data.matchesCreatureTypes
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.data.value
 import com.mikerspp.mtglibrary.desktop.DesktopRepository
@@ -83,6 +85,7 @@ data class Filters(
     val query: String = "",
     val colors: Set<Char> = emptySet(),
     val types: Set<String> = emptySet(),
+    val creatureTypes: Set<String> = emptySet(),
     val mana: Int? = null,
     val set: String? = null,
     val unconfirmed: Boolean = false,
@@ -99,6 +102,7 @@ fun applyFilters(all: List<OwnedCard>, f: Filters): List<OwnedCard> {
         (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
             matchesColors(c.colors, f.colors) &&
             (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
+            matchesCreatureTypes(c.typeLine, f.creatureTypes) &&
             (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
             (f.set == null || c.setCode == f.set) &&
             (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&
@@ -168,6 +172,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
         }
     }
     val sets = remember(owned) { owned.map { it.card.setCode to it.card.setName }.distinct().sortedBy { it.second } }
+    val creatureTypes = remember(owned) { creatureTypeCounts(owned.map { it.card }) }
 
     fun runBusy(label: String, block: suspend () -> String) {
         if (busy != null) return
@@ -183,7 +188,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     }
 
     Row(Modifier.fillMaxHeight()) {
-        FilterPanel(filters, sets, onChange = { filters = it })
+        FilterPanel(filters, sets, creatureTypes, onChange = { filters = it })
         VerticalDivider()
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (selecting) {
@@ -363,7 +368,12 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
 }
 
 @Composable
-private fun FilterPanel(f: Filters, sets: List<Pair<String, String>>, onChange: (Filters) -> Unit) {
+private fun FilterPanel(
+    f: Filters,
+    sets: List<Pair<String, String>>,
+    creatureTypes: List<Pair<String, Int>>,
+    onChange: (Filters) -> Unit,
+) {
     var setMenu by remember { mutableStateOf(false) }
     Column(
         Modifier
@@ -394,9 +404,21 @@ private fun FilterPanel(f: Filters, sets: List<Pair<String, String>>, onChange: 
             CARD_TYPES.forEach { t ->
                 FilterChip(
                     selected = t in f.types,
-                    onClick = { onChange(f.copy(types = f.types.toggle(t))) },
+                    onClick = { onChange(f.withType(t)) },
                     label = { Text(t) },
                 )
+            }
+        }
+        if ("Creature" in f.types && creatureTypes.isNotEmpty()) {
+            Label("Creature type")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                creatureTypes.forEach { (t, n) ->
+                    FilterChip(
+                        selected = t in f.creatureTypes,
+                        onClick = { onChange(f.copy(creatureTypes = f.creatureTypes.toggle(t))) },
+                        label = { Text("$t $n") },
+                    )
+                }
             }
         }
         Label("Mana value")
@@ -445,3 +467,8 @@ private fun Label(text: String) {
 }
 
 private fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
+
+private fun Filters.withType(t: String): Filters {
+    val next = types.toggle(t)
+    return copy(types = next, creatureTypes = if ("Creature" in next) creatureTypes else emptySet())
+}
