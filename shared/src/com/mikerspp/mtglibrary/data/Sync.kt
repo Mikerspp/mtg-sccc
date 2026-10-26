@@ -157,7 +157,7 @@ object SyncCodec {
         )
     }
 
-    private fun cardJson(c: CardEntity): JSONObject = JSONObject()
+    fun cardJson(c: CardEntity): JSONObject = JSONObject()
         .put("id", c.id)
         .put("oracleId", c.oracleId)
         .put("name", c.name)
@@ -177,7 +177,7 @@ object SyncCodec {
         .put("releasedAt", c.releasedAt)
         .put("updatedAt", c.updatedAt)
 
-    private fun cardFromJson(o: JSONObject) = CardEntity(
+    fun cardFromJson(o: JSONObject) = CardEntity(
         id = o.getString("id"),
         oracleId = o.optString("oracleId"),
         name = o.optString("name"),

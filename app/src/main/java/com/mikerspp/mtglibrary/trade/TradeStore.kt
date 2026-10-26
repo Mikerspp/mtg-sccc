@@ -1,0 +1,177 @@
+package com.mikerspp.mtglibrary.trade
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.room.withTransaction
+import com.mikerspp.mtglibrary.data.AppDatabase
+import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.Repository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+data class TradeCard(val card: CardEntity, val normal: Int, val foil: Int)
+
+data class TradeLine(val card: CardEntity, val foil: Boolean, val quantity: Int)
+
+data class TradeView(
+    val trade: TradeEntity,
+    val give: List<LineCard>,
+    val get: List<LineCard>,
+)
+
+fun lineKey(cardId: String, foil: Boolean) = "$cardId|$foil"
+
+class TradeStore(context: Context, private val db: AppDatabase, private val repo: Repository) {
+    private val dao = db.tradeDao()
+    private val prefs = context.getSharedPreferences("trade", Context.MODE_PRIVATE)
+
+    val myId: String = prefs.getString("id", null) ?: UUID.randomUUID().toString().replace("-", "").take(12).also {
+        prefs.edit().putString("id", it).apply()
+    }
+
+    var myName by mutableStateOf(prefs.getString("name", null) ?: defaultName(context))
+        private set
+
+    fun rename(name: String) {
+        val clean = name.replace("|", "").replace(":", "").trim().take(24)
+        if (clean.isEmpty()) return
+        myName = clean
+        prefs.edit().putString("name", clean).apply()
+    }
+
+    private fun now() = System.currentTimeMillis()
+
+    val binderCards: Flow<List<BinderCard>> = dao.binderCards()
+
+    val locked: Flow<Map<String, Int>> = dao.lockedLines().map { lines ->
+        lines.groupBy { it.cardId }.mapValues { (_, l) -> l.sumOf { it.quantity } }
+    }
+
+    val available: Flow<List<TradeCard>> = combine(dao.binderCards(), dao.lockedLines()) { binder, lines ->
+        availableFrom(binder, lines)
+    }
+
+    private fun availableFrom(binder: List<BinderCard>, lines: List<TradeLineEntity>): List<TradeCard> {
+        val lockedBy = lines.groupBy { lineKey(it.cardId, it.foil) }.mapValues { (_, l) -> l.sumOf { it.quantity } }
+        return binder.mapNotNull { b ->
+            val normal = (minOf(b.forTrade, b.owned) - (lockedBy[lineKey(b.card.id, false)] ?: 0)).coerceAtLeast(0)
+            val foil = (minOf(b.forTradeFoil, b.ownedFoil) - (lockedBy[lineKey(b.card.id, true)] ?: 0)).coerceAtLeast(0)
+            if (normal + foil > 0) TradeCard(b.card, normal, foil) else null
+        }
+    }
+
+    suspend fun availableNow(): Map<String, Int> {
+        val binder = dao.binderCardsNow()
+        val list = availableFrom(binder, dao.lockedLinesNow())
+        return buildMap {
+            list.forEach {
+                put(lineKey(it.card.id, false), it.normal)
+                put(lineKey(it.card.id, true), it.foil)
+            }
+        }
+    }
+
+    fun binderFlow(cardId: String) = dao.binderFlow(cardId)
+
+    suspend fun setForTrade(cardId: String, normal: Int, foil: Int) {
+        if (normal <= 0 && foil <= 0) dao.dropBinder(cardId) else dao.putBinder(BinderEntity(cardId, normal.coerceAtLeast(0), foil.coerceAtLeast(0)))
+    }
+
+    suspend fun markForTrade(ids: Collection<String>): Int = db.withTransaction {
+        var n = 0
+        ids.forEach { id ->
+            val e = repo.entry(id) ?: return@forEach
+            if (e.quantity + e.foilQuantity > 0) {
+                dao.putBinder(BinderEntity(id, e.quantity, e.foilQuantity))
+                n++
+            }
+        }
+        n
+    }
+
+    suspend fun unmarkForTrade(ids: Collection<String>) = db.withTransaction {
+        ids.forEach { dao.dropBinder(it) }
+    }
+
+    val wantCards: Flow<List<WantCard>> = dao.wantCards()
+    val wantIds: Flow<Set<String>> = dao.wantIds().map { it.toSet() }
+    fun wanted(oracleId: String): Flow<Boolean> = dao.wanted(oracleId).map { it > 0 }
+
+    suspend fun addWant(card: CardEntity) {
+        repo.cacheCard(card)
+        dao.putWant(WantEntity(card.oracleId, card.id, now()))
+    }
+
+    suspend fun removeWant(oracleId: String) = dao.dropWant(oracleId)
+
+    val friends: Flow<List<FriendEntity>> = dao.friends()
+
+    suspend fun isFriend(id: String) = dao.friend(id) != null
+
+    suspend fun saveFriend(id: String, name: String) {
+        val old = dao.friend(id)
+        dao.putFriend(FriendEntity(id, name, old?.addedAt ?: now(), now()))
+    }
+
+    suspend fun removeFriend(id: String) = dao.dropFriend(id)
+
+    val trades: Flow<List<TradeView>> = combine(dao.trades(), dao.lineCards()) { trades, lines ->
+        val byTrade = lines.groupBy { it.tradeId }
+        trades.map { t ->
+            val l = byTrade[t.id] ?: emptyList()
+            TradeView(t, l.filter { it.outgoing }, l.filter { !it.outgoing })
+        }
+    }
+
+    suspend fun commit(tradeId: String, friendId: String, friendName: String, give: List<TradeLine>, get: List<TradeLine>) =
+        db.withTransaction {
+            if (dao.trade(tradeId) != null) return@withTransaction
+            repo.cacheCards((give + get).map { it.card }.distinctBy { it.id })
+            dao.putTrade(TradeEntity(tradeId, friendId, friendName, STATUS_PENDING, now(), null))
+            val lines = give.map { TradeLineEntity(tradeId, it.card.id, it.foil, true, it.quantity) } +
+                get.map { TradeLineEntity(tradeId, it.card.id, it.foil, false, it.quantity) }
+            dao.insertLines(
+                lines.groupBy { listOf(it.cardId, it.foil, it.outgoing) }.values.map { g ->
+                    g.first().copy(quantity = g.sumOf { it.quantity })
+                }
+            )
+        }
+
+    suspend fun complete(tradeId: String) = db.withTransaction {
+        val t = dao.trade(tradeId) ?: return@withTransaction
+        if (t.status != STATUS_PENDING) return@withTransaction
+        dao.lines(tradeId).forEach { l ->
+            if (l.outgoing) {
+                repo.add(l.cardId, -l.quantity, foil = l.foil)
+                dao.binder(l.cardId)?.let { b ->
+                    val normal = if (l.foil) b.quantity else b.quantity - l.quantity
+                    val foil = if (l.foil) b.foilQuantity - l.quantity else b.foilQuantity
+                    setForTrade(l.cardId, normal, foil)
+                }
+            } else {
+                repo.add(l.cardId, l.quantity, chosen = true, foil = l.foil)
+            }
+        }
+        dao.close(tradeId, STATUS_DONE, now())
+    }
+
+    suspend fun cancel(tradeId: String) {
+        val t = dao.trade(tradeId) ?: return
+        if (t.status == STATUS_PENDING) dao.close(tradeId, STATUS_CANCELLED, now())
+    }
+}
+
+private fun defaultName(context: Context): String {
+    val device = try {
+        Settings.Global.getString(context.contentResolver, "device_name")
+    } catch (e: Exception) {
+        null
+    }
+    return (device ?: Build.MODEL ?: "Player").replace("|", "").replace(":", "").take(24)
+}

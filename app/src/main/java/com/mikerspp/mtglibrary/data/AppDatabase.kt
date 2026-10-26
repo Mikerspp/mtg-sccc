@@ -4,14 +4,24 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.mikerspp.mtglibrary.trade.BinderEntity
+import com.mikerspp.mtglibrary.trade.FriendEntity
+import com.mikerspp.mtglibrary.trade.TradeDao
+import com.mikerspp.mtglibrary.trade.TradeEntity
+import com.mikerspp.mtglibrary.trade.TradeLineEntity
+import com.mikerspp.mtglibrary.trade.WantEntity
 
 @Database(
-    entities = [CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class],
-    version = 4,
+    entities = [
+        CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
+        BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
+    ],
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): MtgDao
+    abstract fun tradeDao(): TradeDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {

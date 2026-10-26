@@ -17,6 +17,9 @@ import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.Scryfall
 import com.mikerspp.mtglibrary.data.USER_AGENT
 import com.mikerspp.mtglibrary.sync.SyncClient
+import com.mikerspp.mtglibrary.trade.MIGRATION_4_5
+import com.mikerspp.mtglibrary.trade.TradeLink
+import com.mikerspp.mtglibrary.trade.TradeStore
 import com.mikerspp.mtglibrary.ui.ThemeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,14 +27,19 @@ import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 
 class App : Application(), SingletonImageLoader.Factory {
-    val repo: Repository by lazy {
-        val db = Room.databaseBuilder(this, AppDatabase::class.java, "mtg.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    private val db: AppDatabase by lazy {
+        Room.databaseBuilder(this, AppDatabase::class.java, "mtg.db")
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
-        Repository(db, Scryfall())
     }
 
+    val repo: Repository by lazy { Repository(db, Scryfall()) }
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val tradeStore: TradeStore by lazy { TradeStore(this, db, repo) }
+
+    val tradeLink: TradeLink by lazy { TradeLink(this, tradeStore, scope) }
 
     val syncClient: SyncClient by lazy { SyncClient(this, repo) }
 
@@ -71,3 +79,9 @@ val Context.appScope: CoroutineScope
 
 val Context.themeState: ThemeState
     get() = (applicationContext as App).themeState
+
+val Context.tradeStore: TradeStore
+    get() = (applicationContext as App).tradeStore
+
+val Context.tradeLink: TradeLink
+    get() = (applicationContext as App).tradeLink

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -50,6 +51,9 @@ import com.mikerspp.mtglibrary.ui.decks.DeckScreen
 import com.mikerspp.mtglibrary.ui.decks.DecksScreen
 import com.mikerspp.mtglibrary.ui.decks.ImportDeckScreen
 import com.mikerspp.mtglibrary.ui.scan.ScanScreen
+import com.mikerspp.mtglibrary.trade.TradeScanScreen
+import com.mikerspp.mtglibrary.trade.TradeScreen
+import com.mikerspp.mtglibrary.trade.TradeSessionScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +79,7 @@ private val tabs = listOf(
     Tab("collection", "Library", Icons.Default.LocalLibrary),
     Tab("scan", "Scan", Icons.Default.CameraAlt),
     Tab("decks", "Decks", Icons.Default.Style),
+    Tab("trade", "Trade", Icons.Default.SwapHoriz),
 )
 
 private fun NavController.openTab(route: String) = navigate(route) {
@@ -171,6 +176,19 @@ private fun AppNav() {
             }
             composable("decks") {
                 DecksScreen(onDeck = { nav.navigate("deck/$it") }, onImport = { nav.navigate("import") })
+            }
+            composable("trade") {
+                TradeScreen(
+                    onSession = { nav.navigate("trade/session") { launchSingleTop = true } },
+                    onScan = { nav.navigate("trade/scan") },
+                    onCard = { nav.navigate("card/$it") },
+                )
+            }
+            composable("trade/session") {
+                TradeSessionScreen(onBack = { nav.popBackStack() })
+            }
+            composable("trade/scan") {
+                TradeScanScreen(onBack = { nav.popBackStack() })
             }
             composable("import") {
                 ImportDeckScreen(

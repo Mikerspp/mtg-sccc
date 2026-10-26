@@ -6,8 +6,14 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-private const val OWNED_FOR_ORACLE =
+private const val OWNED_RAW =
     "(SELECT COALESCE(SUM(e.quantity + e.foilQuantity), 0) FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId)"
+
+private const val LOCKED_RAW =
+    "(SELECT COALESCE(SUM(l.quantity), 0) FROM trade_lines l JOIN trades t ON t.id = l.tradeId JOIN cards c ON c.id = l.cardId " +
+        "WHERE t.status = 'pending' AND l.outgoing = 1 AND c.oracleId = dc.oracleId)"
+
+private const val OWNED_FOR_ORACLE = "MAX($OWNED_RAW - $LOCKED_RAW, 0)"
 
 @Dao
 interface MtgDao {

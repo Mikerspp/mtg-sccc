@@ -98,6 +98,7 @@ data class CardItem(
     val dim: Boolean = false,
     val foil: Int = 0,
     val selected: Boolean = false,
+    val pending: Int = 0,
 )
 
 private val FOIL_SHEEN = Brush.linearGradient(
@@ -373,6 +374,22 @@ fun CardTile(
             ) {
                 Text(
                     if (item.foil == item.quantity) "✦ foil" else "✦ ${item.foil}",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        if (item.pending > 0) {
+            Surface(
+                color = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp),
+            ) {
+                Text(
+                    "⇄ ${item.pending}",
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )

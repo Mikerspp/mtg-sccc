@@ -66,6 +66,14 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     suspend fun prints(oracleId: String) = api.prints(oracleId)
     suspend fun cacheCard(card: CardEntity) = dao.upsertCard(card)
 
+    suspend fun cacheCards(cards: List<CardEntity>) {
+        val known = cards.map { it.id }.chunked(500).flatMap { dao.cardsByIds(it) }.map { it.id }.toSet()
+        val fresh = cards.filter { it.id !in known }
+        if (fresh.isNotEmpty()) dao.upsertCards(fresh)
+    }
+
+    suspend fun entry(id: String) = dao.entry(id)
+
     suspend fun lookupByName(text: String): CardEntity? {
         dao.ownedByName(text)?.let { return it }
         val card = api.named(text) ?: return null

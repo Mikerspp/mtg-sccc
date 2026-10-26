@@ -65,6 +65,7 @@ import com.mikerspp.mtglibrary.data.DeckCardEntity
 import com.mikerspp.mtglibrary.data.DeckUse
 import com.mikerspp.mtglibrary.data.isCommander
 import com.mikerspp.mtglibrary.repo
+import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.CardThumb
@@ -135,6 +136,12 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
     val deckCard by remember(deckId, oracle) {
         if (deckId == null || oracle == null) flowOf<DeckCardEntity?>(null) else repo.deckCardFlow(deckId, oracle)
     }.collectAsStateWithLifecycle(null)
+    val tradeStore = LocalContext.current.tradeStore
+    val binder by remember(id) { tradeStore.binderFlow(id) }.collectAsStateWithLifecycle(null)
+    val wanted by remember(oracle) {
+        if (oracle == null) flowOf(false) else tradeStore.wanted(oracle)
+    }.collectAsStateWithLifecycle(false)
+    val lockedMap by remember { tradeStore.locked }.collectAsStateWithLifecycle(emptyMap())
     var showPrints by remember { mutableStateOf(false) }
     var showAddDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -222,6 +229,40 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         OutlinedButton(onClick = { showPrints = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose printing") }
         if (d == null) {
             OutlinedButton(onClick = { showAddDeck = true }, modifier = Modifier.fillMaxWidth()) { Text("Add to deck") }
+        }
+        OutlinedButton(
+            onClick = { scope.launch { if (wanted) tradeStore.removeWant(c.oracleId) else tradeStore.addWant(c) } },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (wanted) "Remove from wants" else "Add to wants") }
+        if (qty > 0) {
+            val forTrade = minOf(binder?.quantity ?: 0, normal)
+            val forTradeFoil = minOf(binder?.foilQuantity ?: 0, foils)
+            val lockedHere = lockedMap[c.id] ?: 0
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Text("Trade binder", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (normal > 0) {
+                Stepper(
+                    label = "For trade",
+                    value = forTrade,
+                    onMinus = { scope.launch { tradeStore.setForTrade(c.id, forTrade - 1, forTradeFoil) } },
+                    onPlus = { if (forTrade < normal) scope.launch { tradeStore.setForTrade(c.id, forTrade + 1, forTradeFoil) } },
+                )
+            }
+            if (foils > 0) {
+                Stepper(
+                    label = "✦ For trade",
+                    value = forTradeFoil,
+                    onMinus = { scope.launch { tradeStore.setForTrade(c.id, forTrade, forTradeFoil - 1) } },
+                    onPlus = { if (forTradeFoil < foils) scope.launch { tradeStore.setForTrade(c.id, forTrade, forTradeFoil + 1) } },
+                )
+            }
+            if (lockedHere > 0) {
+                Text(
+                    "$lockedHere locked in a pending trade",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
         }
         if (qty > 0) {
             TextButton(

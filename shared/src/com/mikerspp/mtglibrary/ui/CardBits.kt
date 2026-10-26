@@ -53,12 +53,14 @@ fun CardRow(
     foil: Int = 0,
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    pending: Int = 0,
     onClick: () -> Unit,
 ) {
     ListItem(
         modifier = Modifier
             .background(MaterialTheme.colorScheme.surface)
             .background(colorBrush(card.colors, 0.22f))
+            .then(if (pending > 0) Modifier.background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f)) else Modifier)
             .then(if (selected) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -89,6 +91,9 @@ fun CardRow(
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (pending > 0) {
+                        Text("⇄$pending ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
+                    }
                     if (foil > 0) {
                         Text("✦$foil ", style = MaterialTheme.typography.labelLarge, color = FOIL_GOLD)
                     }

@@ -17,6 +17,7 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Foil tracked per copy (normal and foil counts, foil prices). Foil toggle when scanning.
 - Theme: System, Light, Dark, Black (AMOLED).
 - CSV export and import, with foil column.
+- Trade with friends nearby, phone to phone (Bluetooth and Wi-Fi, no internet). Mark cards For trade to fill your binder, keep a wants list, scan a friend's code once, then reconnect from Friends. Send offers, counters or one-sided gifts. Agreed trades stay Pending and their cards stay locked and highlighted until you mark them traded. Then your library updates.
 - Windows app: library, decks, views, editing. Live sync with the phone on the same Wi-Fi while the phone app is open (pair once with a 6-digit code). Only changes are sent; newest change wins.
 
 ## Install

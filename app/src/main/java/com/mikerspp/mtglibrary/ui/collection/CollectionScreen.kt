@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.syncClient
+import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.ui.Browse
@@ -108,9 +109,19 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
     var pickDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     val decks by remember { context.repo.deckSummaries() }.collectAsStateWithLifecycle(emptyList())
+    val locked by remember { context.tradeStore.locked }.collectAsStateWithLifecycle(emptyMap())
     val selecting = selection.isNotEmpty()
-    val items = remember(ui.cards, selection) {
-        ui.cards.map { CardItem(it.card.id, it.card, it.total, foil = it.foilQuantity, selected = it.card.id in selection) }
+    val items = remember(ui.cards, selection, locked) {
+        ui.cards.map {
+            CardItem(
+                it.card.id,
+                it.card,
+                it.total,
+                foil = it.foilQuantity,
+                selected = it.card.id in selection,
+                pending = locked[it.card.id] ?: 0,
+            )
+        }
     }
     val toggle: (CardItem) -> Unit = { item ->
         val id = item.card.id
@@ -230,7 +241,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
         bottomBar = {
             if (selecting) {
                 Surface(tonalElevation = 3.dp) {
-                    Row(
+                    FlowRow(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -242,6 +253,14 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                             vm.foilMany(selection)
                             selection = emptySet()
                         }) { Text("✦ Foil") }
+                        TextButton(onClick = {
+                            val chosen = selection
+                            selection = emptySet()
+                            scope.launch {
+                                val n = context.tradeStore.markForTrade(chosen)
+                                snackbar.showSnackbar("$n ${if (n == 1) "card" else "cards"} in your trade binder")
+                            }
+                        }) { Text("For trade") }
                         TextButton(
                             onClick = { confirmRemove = true },
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -296,10 +315,10 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                 },
             ) { item ->
                 if (selecting) {
-                    CardRow(item.card, item.quantity, item.foil, item.selected, onLongClick = { toggle(item) }, onClick = { open(item) })
+                    CardRow(item.card, item.quantity, item.foil, item.selected, onLongClick = { toggle(item) }, pending = item.pending, onClick = { open(item) })
                 } else {
                     SwipeToDelete(onDelete = { vm.remove(item.card.id, item.card.name) }) {
-                        CardRow(item.card, item.quantity, item.foil, onLongClick = { toggle(item) }, onClick = { open(item) })
+                        CardRow(item.card, item.quantity, item.foil, onLongClick = { toggle(item) }, pending = item.pending, onClick = { open(item) })
                     }
                 }
             }
