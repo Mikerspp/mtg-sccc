@@ -110,6 +110,8 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
     private var requested: String? = null
     private var targetToken: String? = null
     private var pendingPeer: Peer? = null
+    private var accepted: String? = null
+    private val early = mutableListOf<Msg>()
     private var users = 0
     private var stopJob: Job? = null
     private var helloJob: Job? = null
@@ -238,6 +240,8 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
                 }
                 if (ok && state != LinkState.CONNECTED) {
                     pendingPeer = Peer(p.id, p.name)
+                    accepted = endpointId
+                    early.clear()
                     client.acceptConnection(endpointId, payloads)
                 } else {
                     client.rejectConnection(endpointId)
@@ -268,10 +272,14 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
 
     private val payloads = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
-            if (endpointId != endpoint) return
+            if (endpointId != endpoint && endpointId != accepted) return
             val bytes = payload.asBytes() ?: return
             val text = runCatching { joiner.add(bytes) }.getOrNull() ?: return
             val msg = runCatching { TradeCodec.decode(text) }.getOrNull() ?: return
+            if (endpoint == null) {
+                early.add(msg)
+                return
+            }
             scope.launch(Dispatchers.Main) { handle(msg) }
         }
 
@@ -304,6 +312,10 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
                 }
         }
         events.tryEmit("Connected to ${p.name}")
+        val queued = early.toList()
+        early.clear()
+        accepted = null
+        scope.launch(Dispatchers.Main) { queued.forEach { handle(it) } }
     }
 
     private fun onLost(announce: Boolean) {
@@ -318,9 +330,12 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
     private fun resetSession() {
         peer = null
         pendingPeer = null
+        accepted = null
+        early.clear()
         peerBinder = emptyList()
         peerWants = emptySet()
         myCards = emptyList()
+        myWants = emptySet()
         offer = null
         accepting = false
         givePicks.clear()
@@ -345,7 +360,11 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
                 val o = m.offer
                 if (o.from != p.id) return
                 val cur = offer
-                if (cur != null && cur.tradeId == o.tradeId && o.rev <= cur.rev) return
+                if (cur != null) {
+                    val same = cur.tradeId == o.tradeId
+                    if (same && o.rev < cur.rev) return
+                    if (cur.from == store.myId && (!same || o.rev == cur.rev) && store.myId < o.from) return
+                }
                 offer = o
                 accepting = false
                 loadPicks(o)
