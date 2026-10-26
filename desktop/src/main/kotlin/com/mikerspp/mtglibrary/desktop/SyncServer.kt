@@ -142,6 +142,7 @@ class SyncServer(private val repo: DesktopRepository, private val settings: Sett
         val remote = SyncCodec.decode(body(ex))
         val (reply, seq) = repo.mergeIncoming(remote, since)
         ex.responseHeaders.set("X-Seq", seq.toString())
+        ex.responseHeaders.set("X-Features", "trade")
         lastSeen[device.token] = System.currentTimeMillis()
         settings.touch(device.token)
         val sent = changes(remote)

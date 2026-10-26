@@ -40,7 +40,7 @@ data class FoundPc(val name: String, val host: String, val port: Int, val id: St
 
 data class PairedPc(val id: String, val name: String, val host: String, val port: Int, val token: String)
 
-private data class Reply(val status: Int, val body: String, val seq: Long?)
+private data class Reply(val status: Int, val body: String, val seq: Long?, val features: String? = null)
 
 class SyncClient(private val context: Context, private val repo: Repository) {
     private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
@@ -78,7 +78,7 @@ class SyncClient(private val context: Context, private val repo: Repository) {
     private fun savePaired(pc: PairedPc?, reset: Boolean = false) {
         prefs.edit().apply {
             if (pc == null) {
-                listOf("token", "pcId", "pcName", "host", "port", "lastSync", "lastPush", "serverSeq").forEach { remove(it) }
+                listOf("token", "pcId", "pcName", "host", "port", "lastSync", "lastPush", "serverSeq", "pcTrade").forEach { remove(it) }
             } else {
                 putString("token", pc.token)
                 putString("pcId", pc.id)
@@ -86,6 +86,7 @@ class SyncClient(private val context: Context, private val repo: Repository) {
                 putString("host", pc.host)
                 putInt("port", pc.port)
                 if (reset) {
+                    remove("pcTrade")
                     putLong("lastPush", -1L)
                     putLong("serverSeq", 0L)
                 }
@@ -196,7 +197,13 @@ class SyncClient(private val context: Context, private val repo: Repository) {
             when (r.status) {
                 200 -> {
                     val changed = repo.applyDelta(SyncCodec.decode(r.body))
-                    lastPush = pushStart
+                    val tradeReady = r.features?.split(",")?.contains("trade") == true
+                    val firstTrade = tradeReady && !prefs.getBoolean("pcTrade", false)
+                    lastPush = if (firstTrade) -1L else pushStart
+                    if (firstTrade) {
+                        prefs.edit().putBoolean("pcTrade", true).apply()
+                        kick.trySend(Unit)
+                    }
                     serverSeq = r.seq ?: serverSeq
                     lastSync = System.currentTimeMillis()
                     prefs.edit()
@@ -259,7 +266,7 @@ class SyncClient(private val context: Context, private val repo: Repository) {
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            return Reply(status, text, conn.getHeaderField("X-Seq")?.toLongOrNull())
+            return Reply(status, text, conn.getHeaderField("X-Seq")?.toLongOrNull(), conn.getHeaderField("X-Features"))
         } finally {
             conn.disconnect()
         }
