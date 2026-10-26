@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mikerspp.mtglibrary.data.OwnedCard
+import com.mikerspp.mtglibrary.data.matchesColors
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.data.value
 import com.mikerspp.mtglibrary.desktop.DesktopRepository
@@ -95,7 +96,7 @@ fun applyFilters(all: List<OwnedCard>, f: Filters): List<OwnedCard> {
     val list = all.filter { o ->
         val c = o.card
         (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
-            (f.colors.isEmpty() || c.colors.any { it in f.colors } || ('C' in f.colors && c.colors.isEmpty())) &&
+            matchesColors(c.colors, f.colors) &&
             (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
             (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
             (f.set == null || c.setCode == f.set) &&

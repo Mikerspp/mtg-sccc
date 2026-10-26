@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mikerspp.mtglibrary.data.EntryEntity
+import com.mikerspp.mtglibrary.data.matchesColors
 import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.data.value
@@ -148,7 +149,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         val list = all.filter { o ->
             val c = o.card
             (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
-                (f.colors.isEmpty() || c.colors.any { it in f.colors } || ('C' in f.colors && c.colors.isEmpty())) &&
+                matchesColors(c.colors, f.colors) &&
                 (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
                 (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
                 (f.set == null || c.setCode == f.set) &&
