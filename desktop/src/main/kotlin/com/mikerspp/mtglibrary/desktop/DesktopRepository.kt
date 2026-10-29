@@ -13,6 +13,7 @@ import com.mikerspp.mtglibrary.data.STATUS_DONE
 import com.mikerspp.mtglibrary.data.STATUS_PENDING
 import com.mikerspp.mtglibrary.data.Scryfall
 import com.mikerspp.mtglibrary.data.SyncBinder
+import com.mikerspp.mtglibrary.data.SyncStaged
 import com.mikerspp.mtglibrary.data.SyncWant
 import com.mikerspp.mtglibrary.data.lockedByCard
 import com.mikerspp.mtglibrary.data.SyncCodec
@@ -23,6 +24,8 @@ import com.mikerspp.mtglibrary.data.SyncState
 import com.mikerspp.mtglibrary.data.deckCardKey
 import com.mikerspp.mtglibrary.data.mergeStates
 import com.mikerspp.mtglibrary.data.parseImport
+import com.mikerspp.mtglibrary.data.resolve
+import com.mikerspp.mtglibrary.data.stagedFrom
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -220,20 +223,28 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         mutate { if (cardId in it.entries) it.dropEntry(cardId, t) else it }
     }
 
-    fun changePrinting(fromId: String, to: CardEntity) {
+    fun changePrinting(fromId: String, to: CardEntity, normal: Int? = null, foil: Int? = null) {
         val t = now()
         mutate { l0 ->
             val l = l0.putCard(to)
             val from = l.entries[fromId] ?: return@mutate l
             if (fromId == to.id) return@mutate l.putEntry(from.copy(printingChosen = true, updatedAt = t))
+            val n = (normal ?: from.quantity).coerceIn(0, from.quantity)
+            val f = (foil ?: from.foilQuantity).coerceIn(0, from.foilQuantity)
+            if (n + f == 0) return@mutate l
             val existing = l.entries[to.id]
-            l.dropEntry(fromId, t).putEntry(
+            val rest = if (n == from.quantity && f == from.foilQuantity) {
+                l.dropEntry(fromId, t)
+            } else {
+                l.putEntry(from.copy(quantity = from.quantity - n, foilQuantity = from.foilQuantity - f, updatedAt = t))
+            }
+            rest.putEntry(
                 SyncEntry(
                     cardId = to.id,
-                    quantity = from.quantity + (existing?.quantity ?: 0),
-                    foilQuantity = from.foilQuantity + (existing?.foilQuantity ?: 0),
+                    quantity = n + (existing?.quantity ?: 0),
+                    foilQuantity = f + (existing?.foilQuantity ?: 0),
                     printingChosen = true,
-                    addedAt = from.addedAt,
+                    addedAt = existing?.addedAt ?: from.addedAt,
                     updatedAt = t,
                 )
             )
@@ -442,6 +453,24 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         mutate { l -> l.putTrade(trade.copy(status = STATUS_CANCELLED, closedAt = t, updatedAt = t)) }
     }
 
+    suspend fun importStaged(name: String, source: File): Triple<String, Int, Int> {
+        val (found, failed) = resolveRows(source)
+        val id = UUID.randomUUID().toString()
+        val t = now()
+        mutate { it.putStaged(SyncStaged(id, name, t, t, stagedFrom(found))) }
+        return Triple(id, found.size, failed)
+    }
+
+    fun renameStaged(id: String, name: String) {
+        val t = now()
+        mutate { l -> l.staged[id]?.let { l.putStaged(it.copy(name = name, updatedAt = t)) } ?: l }
+    }
+
+    fun deleteStaged(id: String) {
+        val t = now()
+        mutate { l -> if (id in l.staged) l.dropStaged(id, t) else l }
+    }
+
     fun mergeIncoming(remote: SyncState, since: Long?): Pair<SyncState, Long> {
         lib.update { it.mergeDelta(remote) }
         scheduleSave()
@@ -479,40 +508,11 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     }
 
     suspend fun importCsv(source: File): Pair<Int, Int> {
-        val rows = parseImport(source.readLines(Charsets.UTF_8))
-        var ok = 0
-        var failed = 0
-        rows.chunked(75).forEach { chunk ->
-            val identifiers = chunk.map { r ->
-                when {
-                    r.id != null -> JSONObject().put("id", r.id)
-                    r.set != null && r.number != null -> JSONObject().put("set", r.set).put("collector_number", r.number)
-                    else -> JSONObject().put("name", r.name).also { o -> if (r.set != null) o.put("set", r.set) }
-                }
-            }
-            val cards = withContext(Dispatchers.IO) { api.collection(identifiers) }
-            mutate { it.putCards(cards) }
-            val byId = cards.associateBy { it.id }
-            val bySetNumber = cards.associateBy { "${it.setCode}|${it.collectorNumber}".lowercase() }
-            val byName = HashMap<String, CardEntity>()
-            cards.forEach {
-                byName[it.name.lowercase()] = it
-                byName[it.name.substringBefore(" // ").lowercase()] = it
-            }
-            for (r in chunk) {
-                val card = when {
-                    r.id != null -> byId[r.id]
-                    r.set != null && r.number != null -> bySetNumber["${r.set}|${r.number}".lowercase()]
-                    else -> byName[r.name.orEmpty().lowercase()]
-                }
-                if (card == null) {
-                    failed++
-                } else {
-                    add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil)
-                    ok++
-                }
-            }
-        }
-        return ok to failed
+        val (found, failed) = resolveRows(source)
+        found.forEach { (r, card) -> add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil) }
+        return found.size to failed
     }
+
+    private suspend fun resolveRows(source: File) =
+        api.resolve(parseImport(source.readLines(Charsets.UTF_8))) { cards -> mutate { it.putCards(cards) } }
 }

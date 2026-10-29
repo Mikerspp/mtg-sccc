@@ -51,6 +51,7 @@ import com.mikerspp.mtglibrary.ui.decks.DeckScreen
 import com.mikerspp.mtglibrary.ui.decks.DecksScreen
 import com.mikerspp.mtglibrary.ui.decks.ImportDeckScreen
 import com.mikerspp.mtglibrary.ui.scan.ScanScreen
+import com.mikerspp.mtglibrary.trade.StagedScreen
 import com.mikerspp.mtglibrary.trade.TradeScanScreen
 import com.mikerspp.mtglibrary.trade.TradeScreen
 import com.mikerspp.mtglibrary.trade.TradeSessionScreen
@@ -181,6 +182,14 @@ private fun AppNav() {
                 TradeScreen(
                     onSession = { nav.navigate("trade/session") { launchSingleTop = true } },
                     onScan = { nav.navigate("trade/scan") },
+                    onCard = { nav.navigate("card/$it") },
+                    onStaged = { nav.navigate("trade/staged/$it") },
+                )
+            }
+            composable("trade/staged/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                StagedScreen(
+                    id = e.arguments?.getString("id").orEmpty(),
+                    onBack = { nav.popBackStack() },
                     onCard = { nav.navigate("card/$it") },
                 )
             }

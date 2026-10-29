@@ -32,6 +32,7 @@ object TradeCodec {
             is Msg.Hello -> o.put("type", "hello")
                 .put("binder", JSONArray(m.binder.map {
                     JSONObject().put("card", SyncCodec.cardJson(it.card)).put("normal", it.normal).put("foil", it.foil)
+                        .put("listed", it.listed)
                 }))
                 .put("wants", JSONArray(m.wants.toList()))
             is Msg.Propose -> o.put("type", "propose")
@@ -52,7 +53,12 @@ object TradeCodec {
         return when (o.optString("type")) {
             "hello" -> Msg.Hello(
                 binder = o.objects("binder").map {
-                    TradeCard(SyncCodec.cardFromJson(it.getJSONObject("card")), it.optInt("normal"), it.optInt("foil"))
+                    TradeCard(
+                        SyncCodec.cardFromJson(it.getJSONObject("card")),
+                        it.optInt("normal"),
+                        it.optInt("foil"),
+                        it.optBoolean("listed", true),
+                    )
                 },
                 wants = o.optJSONArray("wants")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet(),
             )

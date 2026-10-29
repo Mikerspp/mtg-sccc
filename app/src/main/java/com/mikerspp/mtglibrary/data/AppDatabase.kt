@@ -6,6 +6,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mikerspp.mtglibrary.trade.BinderEntity
 import com.mikerspp.mtglibrary.trade.FriendEntity
+import com.mikerspp.mtglibrary.trade.StagedCardEntity
+import com.mikerspp.mtglibrary.trade.StagedEntity
 import com.mikerspp.mtglibrary.trade.TradeDao
 import com.mikerspp.mtglibrary.trade.TradeEntity
 import com.mikerspp.mtglibrary.trade.TradeLineEntity
@@ -15,8 +17,9 @@ import com.mikerspp.mtglibrary.trade.WantEntity
     entities = [
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
+        StagedEntity::class, StagedCardEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

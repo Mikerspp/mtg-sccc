@@ -17,3 +17,13 @@ fun similarity(a: String, b: String): Double {
     }
     return 1.0 - d[y.length].toDouble() / maxOf(x.length, y.length)
 }
+
+fun matchesPrinting(card: CardEntity, query: String): Boolean {
+    val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return words.all { w ->
+        card.setName.lowercase().contains(w) ||
+            card.setCode.lowercase().startsWith(w) ||
+            card.collectorNumber.lowercase().startsWith(w.removePrefix("#")) ||
+            card.releasedAt.startsWith(w)
+    }
+}

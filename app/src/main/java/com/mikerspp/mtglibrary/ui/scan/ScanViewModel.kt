@@ -53,7 +53,7 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
     private var locked: String? = null
     private var lastSeen = 0L
     private var stableSince = 0L
-    private var recentPrinting: Pair<String, String>? = null
+    private var recentPrinting: Collector? = null
     private var recentPrintingAt = 0L
     private var busy = false
 
@@ -71,10 +71,8 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
     fun onFrame(read: ScanRead?) {
         val now = SystemClock.elapsedRealtime()
         val text = read?.name
-        val readSet = read?.set
-        val readNumber = read?.number
-        if (readSet != null && readNumber != null) {
-            recentPrinting = readSet to readNumber
+        read?.collector?.let {
+            recentPrinting = it
             recentPrintingAt = now
         }
         if (text == null) {
@@ -109,7 +107,7 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
         status = "Looking up \"$text\"…"
         viewModelScope.launch {
             try {
-                val found = repo.lookupScan(text, printing?.first, printing?.second)
+                val found = repo.lookupScan(text, printing?.set, printing?.number, printing?.lang)
                 if (found == null) {
                     misses[key] = SystemClock.elapsedRealtime()
                     status = "No match for \"$text\""
@@ -170,6 +168,14 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
         val exact = pendingExact
         pending = null
         viewModelScope.launch { status = apply(card, exact) }
+    }
+
+    fun pickPrinting(card: CardEntity) {
+        if (pending == null) return
+        pending = card
+        pendingExact = true
+        status = "Found ${card.name} (${printingLabel(card)})"
+        viewModelScope.launch { repo.cacheCard(card) }
     }
 
     fun skip() {

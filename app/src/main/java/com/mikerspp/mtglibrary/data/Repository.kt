@@ -9,10 +9,14 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
 import com.mikerspp.mtglibrary.trade.BinderEntity
+import com.mikerspp.mtglibrary.trade.StagedCardEntity
+import com.mikerspp.mtglibrary.trade.StagedEntity
 import com.mikerspp.mtglibrary.trade.TradeEntity
 import com.mikerspp.mtglibrary.trade.TradeLineEntity
 import com.mikerspp.mtglibrary.trade.WantEntity
 import org.json.JSONObject
+
+private val SCAN_LANGS = listOf("pt", "de")
 
 class Repository(private val db: AppDatabase, private val api: Scryfall) {
     private val dao = db.dao()
@@ -61,6 +65,8 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     val owned: Flow<List<OwnedCard>> = dao.owned()
 
+    suspend fun ownedNow(): List<OwnedCard> = dao.ownedList()
+
     fun cardFlow(id: String) = dao.cardFlow(id)
     fun entryFlow(id: String) = dao.entryFlow(id)
     fun ownedCount(oracleId: String) = dao.ownedCount(oracleId)
@@ -90,19 +96,52 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         return card
     }
 
-    suspend fun lookupScan(name: String, set: String?, number: String?): Pair<CardEntity, Boolean>? {
+    suspend fun lookupScan(name: String, set: String?, number: String?, lang: String?): Pair<CardEntity, Boolean>? {
+        val foreign = lang != null && lang != "en"
         if (set != null && number != null) {
             val exact = try {
                 api.printing(set, number)
             } catch (e: java.io.IOException) {
                 null
             }
-            if (exact != null && similarity(exact.name.substringBefore(" // "), name) >= 0.6) {
+            if (exact != null &&
+                (similarity(exact.name.substringBefore(" // "), name) >= 0.6 || foreign && printedMatches(set, number, lang!!, name))
+            ) {
                 dao.upsertCard(exact)
                 return exact to true
             }
         }
-        return lookupByName(name)?.let { it to false }
+        if (foreign) foreignLookup(name, lang!!)?.let { return it to false }
+        lookupByName(name)?.let { return it to false }
+        if (lang == null) {
+            for (l in SCAN_LANGS) foreignLookup(name, l)?.let { return it to false }
+        }
+        return null
+    }
+
+    private suspend fun printedMatches(set: String, number: String, lang: String, name: String): Boolean {
+        val printed = try {
+            api.printedName(set, number, lang)
+        } catch (e: java.io.IOException) {
+            null
+        }
+        return printed != null && similarity(printed, name) >= 0.6
+    }
+
+    private suspend fun foreignLookup(name: String, lang: String): CardEntity? {
+        val found = try {
+            api.foreignNamed(name, lang)
+        } catch (e: java.io.IOException) {
+            null
+        } ?: return null
+        dao.ownedByOracle(found.oracleId)?.let { return it }
+        val english = try {
+            api.printing(found.setCode, found.collectorNumber)?.takeIf { it.oracleId == found.oracleId }
+        } catch (e: java.io.IOException) {
+            null
+        } ?: api.named(found.name) ?: return null
+        dao.upsertCard(english)
+        return english
     }
 
     suspend fun refreshAllCards() {
@@ -151,22 +190,29 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         if (q != current) add(cardId, q - current, foil = foil)
     }
 
-    suspend fun changePrinting(fromId: String, to: CardEntity) = db.withTransaction {
+    suspend fun changePrinting(fromId: String, to: CardEntity, normal: Int? = null, foil: Int? = null) = db.withTransaction {
         dao.upsertCard(to)
         val from = dao.entry(fromId) ?: return@withTransaction
         if (fromId == to.id) {
             putEntry(from.copy(printingChosen = true))
             return@withTransaction
         }
+        val n = (normal ?: from.quantity).coerceIn(0, from.quantity)
+        val f = (foil ?: from.foilQuantity).coerceIn(0, from.foilQuantity)
+        if (n + f == 0) return@withTransaction
         val existing = dao.entry(to.id)
-        dropEntry(fromId)
+        if (n == from.quantity && f == from.foilQuantity) {
+            dropEntry(fromId)
+        } else {
+            putEntry(from.copy(quantity = from.quantity - n, foilQuantity = from.foilQuantity - f))
+        }
         putEntry(
             EntryEntity(
                 cardId = to.id,
-                quantity = from.quantity + (existing?.quantity ?: 0),
+                quantity = n + (existing?.quantity ?: 0),
                 printingChosen = true,
-                addedAt = from.addedAt,
-                foilQuantity = from.foilQuantity + (existing?.foilQuantity ?: 0),
+                addedAt = existing?.addedAt ?: from.addedAt,
+                foilQuantity = f + (existing?.foilQuantity ?: 0),
             )
         )
     }
@@ -284,42 +330,12 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         val lines = withContext(Dispatchers.IO) {
             resolver.openInputStream(uri)?.bufferedReader()?.use { it.readLines() } ?: error("Cannot read file")
         }
-        val rows = parseImport(lines)
-        var ok = 0
-        var failed = 0
-        rows.chunked(75).forEach { chunk ->
-            val identifiers = chunk.map { r ->
-                when {
-                    r.id != null -> JSONObject().put("id", r.id)
-                    r.set != null && r.number != null -> JSONObject().put("set", r.set).put("collector_number", r.number)
-                    else -> JSONObject().put("name", r.name).also { o -> if (r.set != null) o.put("set", r.set) }
-                }
-            }
-            val cards = api.collection(identifiers)
-            dao.upsertCards(cards)
-            val byId = cards.associateBy { it.id }
-            val bySetNumber = cards.associateBy { "${it.setCode}|${it.collectorNumber}".lowercase() }
-            val byName = HashMap<String, CardEntity>()
-            cards.forEach {
-                byName[it.name.lowercase()] = it
-                byName[it.name.substringBefore(" // ").lowercase()] = it
-            }
-            for (r in chunk) {
-                val card = when {
-                    r.id != null -> byId[r.id]
-                    r.set != null && r.number != null -> bySetNumber["${r.set}|${r.number}".lowercase()]
-                    else -> byName[r.name.orEmpty().lowercase()]
-                }
-                if (card == null) {
-                    failed++
-                } else {
-                    add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil)
-                    ok++
-                }
-            }
-        }
-        return ok to failed
+        val (found, failed) = resolveRows(lines)
+        found.forEach { (r, card) -> add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil) }
+        return found.size to failed
     }
+
+    suspend fun resolveRows(lines: List<String>) = api.resolve(parseImport(lines)) { dao.upsertCards(it) }
 
     suspend fun snapshot(): SyncState {
         val decks = dao.allDecks()
@@ -461,14 +477,21 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 tdao.lines(t.id).map { SyncTradeLine(it.cardId, it.foil, it.outgoing, it.quantity) },
             )
         }
+        val staged = tdao.stagedSince(since).map { st ->
+            SyncStaged(
+                st.id, st.name, st.createdAt, st.updatedAt,
+                tdao.stagedCardsOf(st.id).map { StagedCard(it.cardId, it.quantity, it.foilQuantity) },
+            )
+        }
         val ids = (
             entries.map { it.cardId } + deckCards.map { it.cardId } + binder.map { it.cardId } + wants.map { it.cardId } +
-                trades.flatMap { t -> t.lines.map { it.cardId } }
+                trades.flatMap { t -> t.lines.map { it.cardId } } + staged.flatMap { st -> st.cards.map { it.cardId } }
             ).distinct()
         return SyncState(
             binder = binder,
             wants = wants,
             trades = trades,
+            staged = staged,
             cards = ids.chunked(500).flatMap { dao.cardsByIds(it) },
             entries = entries.map {
                 SyncEntry(it.cardId, it.quantity, it.foilQuantity, it.printingChosen, it.addedAt, it.updatedAt)
@@ -567,9 +590,28 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 changed++
             }
         }
+        remote.staged.forEach { st ->
+            val local = tdao.staged(st.id)
+            if (st.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.STAGED, st.id))) {
+                tdao.putStaged(StagedEntity(st.id, st.name, st.createdAt, st.updatedAt))
+                tdao.clearStagedCards(st.id)
+                tdao.putStagedCards(st.cards.map { StagedCardEntity(st.id, it.cardId, it.quantity, it.foilQuantity) })
+                dao.clearTombstone(Kinds.STAGED, st.id)
+                changed++
+            }
+        }
         remote.tombstones.forEach { t ->
             if (t.deletedAt <= stoneTime(t.kind, t.key)) return@forEach
             when (t.kind) {
+                Kinds.STAGED -> {
+                    val local = tdao.staged(t.key)
+                    if (local != null && t.deletedAt < local.updatedAt) return@forEach
+                    if (local != null) {
+                        tdao.clearStagedCards(t.key)
+                        tdao.dropStaged(t.key)
+                        changed++
+                    }
+                }
                 Kinds.BINDER -> {
                     val local = tdao.binder(t.key)
                     if (local != null && t.deletedAt < local.updatedAt) return@forEach

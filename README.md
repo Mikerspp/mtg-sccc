@@ -3,11 +3,12 @@
 Android app to scan Magic: The Gathering cards and keep them in a searchable library, plus a Windows app that syncs with it over home Wi-Fi.
 
 ## Features
-- Scan cards with the camera (on-device OCR). Reads name, plus set code and number for the exact printing. Bulk mode adds each card as you swap them.
+- Scan cards with the camera (on-device OCR). Reads name, plus set code and number for the exact printing. Bulk mode adds each card as you swap them. Without Bulk, tap Printing to pick the edition before adding.
+- Portuguese and German cards scan too. They are saved as the English card.
 - Scan straight into a deck. Owned cards aren't duplicated unless you tap "+ Library copy".
 - Card data, images and EUR prices from Scryfall.
 - Search and filter by name, color, type, creature type, mana value, set.
-- Pick the exact printing later.
+- Pick the exact printing later. Search printings by set, code, number or year. Move all copies or only some, so one stack can hold many editions.
 - Views: list, gallery, binder pages, shelves. Rows tinted by card colors.
 - Swipe left/right on a card page to move through the list.
 - Decks built from owned cards. Shows what you're missing.
@@ -17,8 +18,9 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Foil tracked per copy (normal and foil counts, foil prices). Foil toggle when scanning.
 - Theme: System, Light, Dark, Black (AMOLED).
 - CSV export and import, with foil column.
-- Trade with friends nearby, phone to phone (Bluetooth and Wi-Fi, no internet). Mark cards For trade to fill your binder, keep a wants list, scan a friend's code once, then reconnect from Friends. Send offers, counters or one-sided gifts. Agreed trades stay Pending and their cards stay locked and highlighted until you mark them traded. Then your library updates.
-- Windows app: library, decks, views, editing. Trade page with binder, wants and trade history; mark For trade, edit wants, mark trades as traded or cancel them. Trade data syncs with the phone. Live sync with the phone on the same Wi-Fi while the phone app is open (pair once with a 6-digit code). Only changes are sent; newest change wins.
+- Trade with friends nearby, phone to phone (Bluetooth and Wi-Fi, no internet). Mark cards For trade to fill your binder, keep a wants list, scan a friend's code once, then reconnect from Friends. Send offers, counters or one-sided gifts. Agreed trades stay Pending and their cards stay locked and highlighted until you mark them traded. Then your library updates. Optional: show your whole library in a trade, not just the binder.
+- Staged binders: import a friend's CSV export to browse their cards and see which are on your wants. Your library and binder are not touched. Clear it any time.
+- Windows app: library, decks, views, editing. Trade page with binder, wants, staged binders and trade history; mark For trade, edit wants, mark trades as traded or cancel them. Trade data and staged binders sync with the phone. Live sync with the phone on the same Wi-Fi while the phone app is open (pair once with a 6-digit code). Only changes are sent; newest change wins.
 
 ## Install
 Every push to `main` builds the APK and the Windows installer on GitHub Actions and publishes both under Releases.

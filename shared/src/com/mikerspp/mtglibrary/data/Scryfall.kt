@@ -72,6 +72,27 @@ class Scryfall {
         }
     }
 
+    suspend fun printedName(set: String, number: String, lang: String): String? {
+        val (code, text) = call("$base/cards/${enc(set.lowercase())}/${enc(number)}/${enc(lang)}")
+        return when (code) {
+            200 -> printedName(JSONObject(text))
+            404 -> null
+            else -> throw IOException("Scryfall error $code")
+        }
+    }
+
+    suspend fun foreignNamed(name: String, lang: String): CardEntity? {
+        val words = name.replace('-', ' ').trim()
+        if (words.isEmpty()) return null
+        val (code, text) = call("$base/cards/search?include_multilingual=true&unique=prints&q=" + enc("lang:$lang $words"))
+        if (code == 404) return null
+        if (code != 200) throw IOException("Scryfall error $code")
+        val data = JSONObject(text).getJSONArray("data")
+        val best = (0 until data.length()).map { data.getJSONObject(it) }
+            .maxByOrNull { similarity(printedName(it), name) } ?: return null
+        return if (similarity(printedName(best), name) >= 0.6) parseCard(best) else null
+    }
+
     suspend fun autocomplete(query: String): List<String> {
         if (query.length < 2) return emptyList()
         val (code, text) = call("$base/cards/autocomplete?q=" + enc(query))
@@ -83,7 +104,7 @@ class Scryfall {
         val out = ArrayList<CardEntity>()
         var url: String? = "$base/cards/search?order=released&dir=desc&unique=prints&q=" + enc("oracleid:$oracleId game:paper")
         var pages = 0
-        while (url != null && pages < 5) {
+        while (url != null && pages < 20) {
             val (code, text) = call(url)
             if (code == 404) break
             if (code != 200) throw IOException("Scryfall error $code")
@@ -110,6 +131,10 @@ class Scryfall {
 private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key)
 
 private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+private fun printedName(o: JSONObject): String =
+    (o.str("printed_name") ?: o.optJSONArray("card_faces")?.optJSONObject(0)?.str("printed_name") ?: o.optString("name"))
+        .substringBefore(" // ")
 
 fun parseCard(o: JSONObject): CardEntity {
     val faces = o.optJSONArray("card_faces")
