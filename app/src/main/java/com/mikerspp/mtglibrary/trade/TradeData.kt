@@ -56,6 +56,36 @@ data class TradeLineEntity(
     val quantity: Int,
 )
 
+@Entity(tableName = "staged")
+data class StagedEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "staged_cards", primaryKeys = ["stagedId", "cardId"])
+data class StagedCardEntity(
+    val stagedId: String,
+    val cardId: String,
+    val quantity: Int,
+    val foilQuantity: Int,
+)
+
+data class StagedSummary(
+    val id: String,
+    val name: String,
+    val updatedAt: Long,
+    val copies: Int,
+    val price: Double,
+)
+
+data class StagedCardView(
+    @Embedded val card: CardEntity,
+    val quantity: Int,
+    val foilQuantity: Int,
+)
+
 data class BinderCard(
     @Embedded val card: CardEntity,
     val forTrade: Int,
@@ -177,6 +207,59 @@ interface TradeDao {
 
     @Query("SELECT l.* FROM trade_lines l JOIN trades t ON t.id = l.tradeId WHERE t.status = 'pending' AND l.outgoing = 1")
     suspend fun lockedLinesNow(): List<TradeLineEntity>
+
+    @Query(
+        "SELECT s.id AS id, s.name AS name, s.updatedAt AS updatedAt, " +
+            "COALESCE(SUM(sc.quantity + sc.foilQuantity), 0) AS copies, " +
+            "COALESCE(SUM(sc.quantity * COALESCE(cards.priceEur, 0) + " +
+            "sc.foilQuantity * COALESCE(cards.priceEurFoil, cards.priceEur, 0)), 0) AS price " +
+            "FROM staged s LEFT JOIN staged_cards sc ON sc.stagedId = s.id LEFT JOIN cards ON cards.id = sc.cardId " +
+            "GROUP BY s.id ORDER BY s.name COLLATE NOCASE"
+    )
+    fun stagedSummaries(): Flow<List<StagedSummary>>
+
+    @Query("SELECT * FROM staged WHERE id = :id")
+    fun stagedFlow(id: String): Flow<StagedEntity?>
+
+    @Query("SELECT * FROM staged WHERE id = :id")
+    suspend fun staged(id: String): StagedEntity?
+
+    @Query(
+        "SELECT cards.*, sc.quantity AS quantity, sc.foilQuantity AS foilQuantity FROM staged_cards sc " +
+            "JOIN cards ON cards.id = sc.cardId WHERE sc.stagedId = :id ORDER BY cards.name COLLATE NOCASE"
+    )
+    fun stagedCards(id: String): Flow<List<StagedCardView>>
+
+    @Query("SELECT * FROM staged_cards WHERE stagedId = :id")
+    suspend fun stagedCardsOf(id: String): List<StagedCardEntity>
+
+    @Query("SELECT * FROM staged WHERE updatedAt > :since")
+    suspend fun stagedSince(since: Long): List<StagedEntity>
+
+    @Upsert
+    suspend fun putStaged(s: StagedEntity)
+
+    @Upsert
+    suspend fun putStagedCards(cards: List<StagedCardEntity>)
+
+    @Query("DELETE FROM staged_cards WHERE stagedId = :id")
+    suspend fun clearStagedCards(id: String)
+
+    @Query("DELETE FROM staged WHERE id = :id")
+    suspend fun dropStaged(id: String)
+}
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `staged` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `staged_cards` (`stagedId` TEXT NOT NULL, `cardId` TEXT NOT NULL, " +
+                "`quantity` INTEGER NOT NULL, `foilQuantity` INTEGER NOT NULL, PRIMARY KEY(`stagedId`, `cardId`))"
+        )
+    }
 }
 
 val MIGRATION_5_6 = object : Migration(5, 6) {

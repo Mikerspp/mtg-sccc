@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -62,9 +63,11 @@ import com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
 import com.mikerspp.mtglibrary.data.boardLabel
 import com.mikerspp.mtglibrary.data.deckCardKey
 import com.mikerspp.mtglibrary.ui.FlipCardImage
+import com.mikerspp.mtglibrary.data.matchesPrinting
 import com.mikerspp.mtglibrary.desktop.DesktopRepository
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.ui.MoveCopiesDialog
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -83,6 +86,7 @@ fun CardDetail(
     val locked by repo.locked.collectAsState()
     val card = lib.cards[cardId]
     var showPrints by remember { mutableStateOf(false) }
+    var moveTo by remember { mutableStateOf<CardEntity?>(null) }
     var deckMenu by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     val index = ids.indexOf(cardId)
@@ -239,9 +243,20 @@ fun CardDetail(
 
         if (showPrints) {
             PrintsDialog(repo, card, onDismiss = { showPrints = false }) { picked ->
-                if (entry != null) repo.changePrinting(card.id, picked) else repo.cacheCard(picked)
                 showPrints = false
-                onSelect(picked.id)
+                if (entry != null && picked.id != card.id && normal + foils > 1) {
+                    moveTo = picked
+                } else {
+                    if (entry != null) repo.changePrinting(card.id, picked) else repo.cacheCard(picked)
+                    onSelect(picked.id)
+                }
+            }
+        }
+        moveTo?.let { target ->
+            MoveCopiesDialog("${target.setCode.uppercase()} #${target.collectorNumber}", normal, foils, onDismiss = { moveTo = null }) { n, f ->
+                moveTo = null
+                repo.changePrinting(card.id, target, n, f)
+                if (n == normal && f == foils) onSelect(target.id)
             }
         }
         if (confirmRemove) {
@@ -273,6 +288,7 @@ private fun Stepper(label: String, value: Int, onMinus: () -> Unit, onPlus: () -
 private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: () -> Unit, onPick: (CardEntity) -> Unit) {
     var prints by remember { mutableStateOf<List<CardEntity>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     LaunchedEffect(card.oracleId) {
         try {
             prints = repo.prints(card.oracleId)
@@ -293,20 +309,37 @@ private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: (
                     list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                    else -> LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-                        items(list, key = { it.id }) { p ->
-                            ListItem(
-                                modifier = Modifier.clickable { onPick(p) },
-                                leadingContent = { CardThumb(p.imageSmall, 48.dp) },
-                                headlineContent = { Text(p.setName) },
-                                supportingContent = { Text("${p.setCode.uppercase()} #${p.collectorNumber} · ${p.releasedAt.take(4)}") },
-                                trailingContent = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
-                                        Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
-                                    }
-                                },
-                            )
+                    else -> {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            placeholder = { Text("Set, code, number or year") },
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val shown = remember(list, query) { list.filter { matchesPrinting(it, query) } }
+                        Text(
+                            "${shown.size} of ${list.size} printings",
+                            Modifier.padding(vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+                            items(shown, key = { it.id }) { p ->
+                                ListItem(
+                                    modifier = Modifier.clickable { onPick(p) },
+                                    leadingContent = { CardThumb(p.imageSmall, 48.dp) },
+                                    headlineContent = { Text(p.setName) },
+                                    supportingContent = { Text("${p.setCode.uppercase()} #${p.collectorNumber} · ${p.releasedAt.take(4)}") },
+                                    trailingContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
+                                            Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }

@@ -7,15 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -23,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -32,9 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,8 +63,8 @@ import com.mikerspp.mtglibrary.data.isCommander
 import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.Browse
-import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.ui.MoveCopiesDialog
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -120,7 +114,8 @@ fun CardScreen(initialId: String, deckId: Long?, onBack: () -> Unit, onDeck: (Lo
 
 @Composable
 private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, onDeck: (Long) -> Unit) {
-    val repo = LocalContext.current.repo
+    val context = LocalContext.current
+    val repo = context.repo
     val scope = rememberCoroutineScope()
     val card by remember(id) { repo.cardFlow(id) }.collectAsStateWithLifecycle(null)
     val entry by remember(id) { repo.entryFlow(id) }.collectAsStateWithLifecycle(null)
@@ -144,6 +139,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
     }.collectAsStateWithLifecycle(false)
     val lockedMap by remember { tradeStore.locked }.collectAsStateWithLifecycle(emptyMap())
     var showPrints by remember { mutableStateOf(false) }
+    var moveTo by remember { mutableStateOf<CardEntity?>(null) }
     var showAddDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
 
@@ -302,10 +298,28 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
 
     if (showPrints) {
         PrintsSheet(c, onDismiss = { showPrints = false }) { picked ->
+            showPrints = false
+            if (entry != null && picked.id != c.id && qty > 1) {
+                moveTo = picked
+            } else {
+                scope.launch {
+                    if (entry != null) repo.changePrinting(c.id, picked) else repo.cacheCard(picked)
+                    onIdChange(picked.id)
+                }
+            }
+        }
+    }
+    moveTo?.let { target ->
+        val label = "${target.setCode.uppercase()} #${target.collectorNumber}"
+        MoveCopiesDialog(label, normal, foils, onDismiss = { moveTo = null }) { n, f ->
+            moveTo = null
             scope.launch {
-                if (entry != null) repo.changePrinting(c.id, picked) else repo.cacheCard(picked)
-                onIdChange(picked.id)
-                showPrints = false
+                repo.changePrinting(c.id, target, n, f)
+                if (n == normal && f == foils) {
+                    onIdChange(target.id)
+                } else {
+                    Toast.makeText(context, "Moved ${n + f} to $label", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -339,49 +353,6 @@ private fun Stepper(label: String, value: Int, onMinus: () -> Unit, onPlus: () -
             textAlign = TextAlign.Center,
         )
         IconButton(onClick = onPlus) { Icon(Icons.Default.Add, "Add one") }
-    }
-}
-
-@Composable
-private fun PrintsSheet(card: CardEntity, onDismiss: () -> Unit, onPick: (CardEntity) -> Unit) {
-    val repo = LocalContext.current.repo
-    var prints by remember { mutableStateOf<List<CardEntity>?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(card.oracleId) {
-        try {
-            prints = repo.prints(card.oracleId)
-        } catch (e: Exception) {
-            failed = true
-        }
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text("Choose printing", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
-        val list = prints
-        when {
-            failed -> Text("Could not load printings. Check connection.", Modifier.padding(16.dp))
-            list == null -> Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
-            else -> LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                items(list, key = { it.id }) { p ->
-                    ListItem(
-                        modifier = Modifier.clickable { onPick(p) },
-                        leadingContent = { CardThumb(p.imageSmall, 48.dp) },
-                        headlineContent = { Text(p.setName) },
-                        supportingContent = { Text("${p.setCode.uppercase()} #${p.collectorNumber} · ${p.releasedAt.take(4)}") },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
-                                Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
-                            }
-                        },
-                    )
-                }
-            }
-        }
     }
 }
 

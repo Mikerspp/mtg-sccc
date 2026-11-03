@@ -12,7 +12,13 @@ import com.mikerspp.mtglibrary.data.DeckFormat
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -55,6 +62,35 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+fun MoveCopiesDialog(target: String, normal: Int, foil: Int, onDismiss: () -> Unit, onMove: (Int, Int) -> Unit) {
+    var n by remember { mutableStateOf(normal) }
+    var f by remember { mutableStateOf(foil) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move to $target") },
+        text = {
+            Column {
+                Text("How many copies?")
+                if (normal > 0) CountRow("Normal", n, normal) { n = it }
+                if (foil > 0) CountRow("✦ Foil", f, foil) { f = it }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onMove(n, f) }, enabled = n + f > 0) { Text("Move") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun CountRow(label: String, value: Int, max: Int, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        IconButton(onClick = { onChange(value - 1) }, enabled = value > 0) { Icon(Icons.Default.Remove, "One less") }
+        Text("$value of $max", Modifier.widthIn(min = 64.dp), textAlign = TextAlign.Center)
+        IconButton(onClick = { onChange(value + 1) }, enabled = value < max) { Icon(Icons.Default.Add, "One more") }
+    }
 }
 
 fun canBeCommander(card: CardEntity): Boolean {

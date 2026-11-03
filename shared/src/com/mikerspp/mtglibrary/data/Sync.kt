@@ -16,6 +16,7 @@ object Kinds {
     const val DECK_CARD = "deck_card"
     const val BINDER = "binder"
     const val WANT = "want"
+    const val STAGED = "staged"
 }
 
 data class SyncEntry(
@@ -78,6 +79,16 @@ data class SyncTrade(
     val lines: List<SyncTradeLine>,
 )
 
+data class StagedCard(val cardId: String, val quantity: Int, val foilQuantity: Int)
+
+data class SyncStaged(
+    val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val cards: List<StagedCard>,
+)
+
 fun tradeWins(remote: SyncTrade, local: SyncTrade?): Boolean = when {
     local == null -> true
     local.status != STATUS_PENDING && remote.status == STATUS_PENDING -> false
@@ -100,6 +111,7 @@ data class SyncState(
     val binder: List<SyncBinder> = emptyList(),
     val wants: List<SyncWant> = emptyList(),
     val trades: List<SyncTrade> = emptyList(),
+    val staged: List<SyncStaged> = emptyList(),
 )
 
 fun mergeStates(a: SyncState, b: SyncState): SyncState {
@@ -126,6 +138,7 @@ fun mergeStates(a: SyncState, b: SyncState): SyncState {
     val trades = (a.trades + b.trades).groupBy { it.id }.values.map { list ->
         list.reduce { best, t -> if (tradeWins(t, best)) t else best }
     }
+    val staged = pick(a.staged + b.staged, Kinds.STAGED, { it.id }, { it.updatedAt })
 
     val live = mapOf(
         Kinds.ENTRY to entries.map { it.cardId }.toSet(),
@@ -133,9 +146,10 @@ fun mergeStates(a: SyncState, b: SyncState): SyncState {
         Kinds.DECK_CARD to deckCards.map { it.key }.toSet(),
         Kinds.BINDER to binder.map { it.cardId }.toSet(),
         Kinds.WANT to wants.map { it.oracleId }.toSet(),
+        Kinds.STAGED to staged.map { it.id }.toSet(),
     )
     val tombstones = stones.values.filter { s -> s.key !in (live[s.kind] ?: emptySet()) }
-    return SyncState(cards, entries, decks, deckCards, tombstones, binder, wants, trades)
+    return SyncState(cards, entries, decks, deckCards, tombstones, binder, wants, trades, staged)
 }
 
 object SyncCodec {
@@ -205,6 +219,16 @@ object SyncCodec {
                         .put("quantity", l.quantity)
                 }))
         }))
+        .put("staged", JSONArray(s.staged.map { b ->
+            JSONObject()
+                .put("id", b.id)
+                .put("name", b.name)
+                .put("createdAt", b.createdAt)
+                .put("updatedAt", b.updatedAt)
+                .put("cards", JSONArray(b.cards.map { c ->
+                    JSONObject().put("cardId", c.cardId).put("quantity", c.quantity).put("foilQuantity", c.foilQuantity)
+                }))
+        }))
         .toString()
 
     fun decode(text: String): SyncState {
@@ -263,6 +287,17 @@ object SyncCodec {
                     updatedAt = t.optLong("updatedAt"),
                     lines = t.objects("lines").map { l ->
                         SyncTradeLine(l.getString("cardId"), l.optBoolean("foil"), l.optBoolean("outgoing"), l.optInt("quantity"))
+                    },
+                )
+            },
+            staged = o.objects("staged").map { b ->
+                SyncStaged(
+                    id = b.getString("id"),
+                    name = b.optString("name"),
+                    createdAt = b.optLong("createdAt"),
+                    updatedAt = b.optLong("updatedAt"),
+                    cards = b.objects("cards").map { c ->
+                        StagedCard(c.getString("cardId"), c.optInt("quantity"), c.optInt("foilQuantity"))
                     },
                 )
             },

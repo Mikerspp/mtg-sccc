@@ -78,7 +78,7 @@ class SyncClient(private val context: Context, private val repo: Repository) {
     private fun savePaired(pc: PairedPc?, reset: Boolean = false) {
         prefs.edit().apply {
             if (pc == null) {
-                listOf("token", "pcId", "pcName", "host", "port", "lastSync", "lastPush", "serverSeq", "pcTrade").forEach { remove(it) }
+                listOf("token", "pcId", "pcName", "host", "port", "lastSync", "lastPush", "serverSeq", "pcTrade", "pcFeatures").forEach { remove(it) }
             } else {
                 putString("token", pc.token)
                 putString("pcId", pc.id)
@@ -87,6 +87,7 @@ class SyncClient(private val context: Context, private val repo: Repository) {
                 putInt("port", pc.port)
                 if (reset) {
                     remove("pcTrade")
+                    remove("pcFeatures")
                     putLong("lastPush", -1L)
                     putLong("serverSeq", 0L)
                 }
@@ -197,11 +198,13 @@ class SyncClient(private val context: Context, private val repo: Repository) {
             when (r.status) {
                 200 -> {
                     val changed = repo.applyDelta(SyncCodec.decode(r.body))
-                    val tradeReady = r.features?.split(",")?.contains("trade") == true
-                    val firstTrade = tradeReady && !prefs.getBoolean("pcTrade", false)
-                    lastPush = if (firstTrade) -1L else pushStart
-                    if (firstTrade) {
-                        prefs.edit().putBoolean("pcTrade", true).apply()
+                    val features = r.features?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+                    val known = prefs.getStringSet("pcFeatures", null)
+                        ?: if (prefs.getBoolean("pcTrade", false)) setOf("trade") else emptySet()
+                    val fresh = !known.containsAll(features)
+                    lastPush = if (fresh) -1L else pushStart
+                    if (fresh) {
+                        prefs.edit().putStringSet("pcFeatures", known + features).apply()
                         kick.trySend(Unit)
                     }
                     serverSeq = r.seq ?: serverSeq

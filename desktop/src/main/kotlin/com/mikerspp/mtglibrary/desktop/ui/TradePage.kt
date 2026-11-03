@@ -1,6 +1,8 @@
 package com.mikerspp.mtglibrary.desktop.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +16,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -39,9 +46,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mikerspp.mtglibrary.data.CardEntity
@@ -56,7 +65,10 @@ import com.mikerspp.mtglibrary.ui.CardRow
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
+import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.euro
+import kotlinx.coroutines.launch
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -81,11 +93,33 @@ fun TradePage(repo: DesktopRepository) {
     var addWant by remember { mutableStateOf(false) }
     var finish by remember { mutableStateOf<SyncTrade?>(null) }
     var cancel by remember { mutableStateOf<SyncTrade?>(null) }
+    var stagedId by remember { mutableStateOf<String?>(null) }
+    var stagedQuery by remember { mutableStateOf("") }
+    var wantsOnly by remember { mutableStateOf(false) }
+    var importFile by remember { mutableStateOf<File?>(null) }
+    var renameStaged by remember { mutableStateOf(false) }
+    var clearStaged by remember { mutableStateOf(false) }
+    var stagedStatus by remember { mutableStateOf<String?>(null) }
+    var stagedBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val binder = remember(lib) { binderRows(lib) }
     val wants = remember(lib) { lib.wants.values.mapNotNull { lib.cards[it.cardId] }.sortedBy { it.name.lowercase() } }
     val trades = remember(lib) { lib.trades.values.sortedByDescending { it.createdAt } }
     val pending = trades.count { it.status == STATUS_PENDING }
+    val stagedList = remember(lib) { lib.staged.values.sortedBy { it.name.lowercase() } }
+    val staged = lib.staged[stagedId] ?: stagedList.firstOrNull()
+    val stagedRows = remember(lib, staged, stagedQuery, wantsOnly) {
+        val q = stagedQuery.trim()
+        staged?.cards.orEmpty().mapNotNull { c -> lib.cards[c.cardId]?.let { it to c } }
+            .filter { (card, _) ->
+                (q.isEmpty() || card.name.contains(q, ignoreCase = true)) && (!wantsOnly || card.oracleId in lib.wants)
+            }
+            .sortedWith(compareBy({ it.first.oracleId !in lib.wants }, { it.first.name.lowercase() }))
+    }
+    val ownedBy = remember(lib) {
+        lib.entries.values.groupBy { lib.cards[it.cardId]?.oracleId }.mapValues { (_, l) -> l.sumOf { it.quantity + it.foilQuantity } }
+    }
 
     Row(Modifier.fillMaxHeight()) {
         Column(
@@ -108,6 +142,7 @@ fun TradePage(repo: DesktopRepository) {
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = {
                     BadgedBox(badge = { if (pending > 0) Badge { Text("$pending") } }) { Text("Trades") }
                 })
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Staged (${stagedList.size})") })
             }
             Box(Modifier.weight(1f)) {
                 when (tab) {
@@ -155,6 +190,85 @@ fun TradePage(repo: DesktopRepository) {
                             }
                         }
                     }
+                    3 -> Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            FilledTonalButton(onClick = { chooseFile("Import a friend's CSV", save = false)?.let { importFile = it } }, enabled = !stagedBusy) {
+                                Icon(Icons.Default.Add, null)
+                                Text("Import CSV", Modifier.padding(start = 6.dp))
+                            }
+                            if (stagedBusy) SmallLoading()
+                            Text(
+                                stagedStatus ?: "See a friend's cards. Your library and binder stay as they are.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (staged == null) {
+                            Text("No staged binders yet.", Modifier.padding(24.dp))
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                stagedList.forEach { b ->
+                                    FilterChip(selected = b.id == staged.id, onClick = { stagedId = b.id }, label = { Text(b.name) })
+                                }
+                            }
+                            val copies = staged.cards.sumOf { it.quantity + it.foilQuantity }
+                            val worth = staged.cards.sumOf { c ->
+                                val card = lib.cards[c.cardId]
+                                c.quantity * (card?.priceEur ?: 0.0) + c.foilQuantity * (card?.priceEurFoil ?: card?.priceEur ?: 0.0)
+                            }
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(staged.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "$copies cards · ${euro(worth)} · imported ${date(staged.createdAt)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(onClick = { renameStaged = true }) { Text("Rename") }
+                                TextButton(
+                                    onClick = { clearStaged = true },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                ) { Text("Clear") }
+                            }
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = stagedQuery,
+                                    onValueChange = { stagedQuery = it },
+                                    singleLine = true,
+                                    placeholder = { Text("Search by name") },
+                                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val wanted = staged.cards.count { c -> lib.cards[c.cardId]?.oracleId in lib.wants }
+                                FilterChip(
+                                    selected = wantsOnly,
+                                    onClick = { wantsOnly = !wantsOnly },
+                                    label = { Text("On my wants ($wanted)") },
+                                    modifier = Modifier.padding(start = 12.dp),
+                                )
+                            }
+                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                                items(stagedRows, key = { it.first.id }) { (card, c) ->
+                                    StagedItem(
+                                        card,
+                                        c.quantity,
+                                        c.foilQuantity,
+                                        wanted = card.oracleId in lib.wants,
+                                        owned = ownedBy[card.oracleId] ?: 0,
+                                        selected = card.id == selected,
+                                    ) { selected = card.id }
+                                }
+                            }
+                        }
+                    }
                     else -> if (trades.isEmpty()) {
                         Text("No trades yet.", Modifier.padding(24.dp))
                     } else {
@@ -177,7 +291,11 @@ fun TradePage(repo: DesktopRepository) {
             }
         }
         selected?.let { id ->
-            val ids = if (tab == 1) wants.map { it.id } else binder.map { it.card.id }
+            val ids = when (tab) {
+                1 -> wants.map { it.id }
+                3 -> stagedRows.map { it.first.id }
+                else -> binder.map { it.card.id }
+            }
             VerticalDivider()
             CardDetail(
                 repo = repo,
@@ -193,6 +311,41 @@ fun TradePage(repo: DesktopRepository) {
     if (addWant) {
         AddByNameDialog(repo, onDismiss = { addWant = false }) { name ->
             repo.lookupByName(name)?.also { repo.addWant(it) }
+        }
+    }
+    importFile?.let { file ->
+        NameDialog(title = "Name this binder", initial = file.nameWithoutExtension, onDismiss = { importFile = null }) { name ->
+            importFile = null
+            stagedBusy = true
+            stagedStatus = "Importing $name…"
+            scope.launch {
+                stagedStatus = try {
+                    val (id, rows, failed) = repo.importStaged(name, file)
+                    stagedId = id
+                    if (failed == 0) "Imported $rows rows into $name" else "Imported $rows rows into $name. $failed not found."
+                } catch (e: Exception) {
+                    "Import failed: ${e.message ?: "network error"}"
+                }
+                stagedBusy = false
+            }
+        }
+    }
+    if (renameStaged && staged != null) {
+        NameDialog(title = "Rename", initial = staged.name, onDismiss = { renameStaged = false }) { name ->
+            repo.renameStaged(staged.id, name)
+            renameStaged = false
+        }
+    }
+    if (clearStaged && staged != null) {
+        ConfirmDialog(
+            title = "Clear this staged binder?",
+            text = "Removes ${staged.name} from Staged. Your library and binder are not touched.",
+            confirm = "Clear",
+            onDismiss = { clearStaged = false },
+        ) {
+            repo.deleteStaged(staged.id)
+            stagedId = null
+            clearStaged = false
         }
     }
     finish?.let { t ->
@@ -219,6 +372,42 @@ fun TradePage(repo: DesktopRepository) {
             cancel = null
         }
     }
+}
+
+@Composable
+private fun StagedItem(card: CardEntity, normal: Int, foil: Int, wanted: Boolean, owned: Int, selected: Boolean, onClick: () -> Unit) {
+    val highlight = when {
+        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        wanted -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+        else -> Color.Transparent
+    }
+    ListItem(
+        modifier = Modifier.background(highlight).clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = { CardThumb(card.imageSmall) },
+        overlineContent = if (wanted) {
+            { Text("You want", color = MaterialTheme.colorScheme.tertiary) }
+        } else {
+            null
+        },
+        headlineContent = { Text(card.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Text(
+                "${card.setCode.uppercase()} #${card.collectorNumber}" + if (owned > 0) " · You own $owned" else "",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            Column(horizontalAlignment = Alignment.End) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (foil > 0) Text("✦$foil ", style = MaterialTheme.typography.labelLarge, color = FOIL_GOLD)
+                    Text("×${normal + foil}", style = MaterialTheme.typography.titleMedium)
+                }
+                Text(euro(card.priceEur), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+    )
 }
 
 @Composable

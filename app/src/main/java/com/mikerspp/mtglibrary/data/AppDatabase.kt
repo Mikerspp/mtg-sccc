@@ -6,6 +6,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mikerspp.mtglibrary.trade.BinderEntity
 import com.mikerspp.mtglibrary.trade.FriendEntity
+import com.mikerspp.mtglibrary.trade.StagedCardEntity
+import com.mikerspp.mtglibrary.trade.StagedEntity
 import com.mikerspp.mtglibrary.trade.TradeDao
 import com.mikerspp.mtglibrary.trade.TradeEntity
 import com.mikerspp.mtglibrary.trade.TradeLineEntity
@@ -15,8 +17,9 @@ import com.mikerspp.mtglibrary.trade.WantEntity
     entities = [
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
+        StagedEntity::class, StagedCardEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -54,7 +57,7 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
-val MIGRATION_6_7 = object : Migration(6, 7) {
+val MIGRATION_7_8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE cards ADD COLUMN legalities TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE cards ADD COLUMN backImage TEXT")
