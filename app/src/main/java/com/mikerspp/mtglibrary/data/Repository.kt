@@ -232,6 +232,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         val d = dao.deck(id) ?: return@withTransaction null
         val copy = createDeck("${d.name} (copy)", d.format)
         dao.setCommanders(copy, d.commander1, d.commander2, now())
+        dao.setBracket(copy, d.bracket, now())
         dao.deckCardsOf(id).forEach { putDeckCard(it.copy(deckId = copy)) }
         copy
     }
@@ -239,6 +240,15 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     suspend fun setFormat(id: Long, format: String) {
         dao.setFormat(id, format, now())
         touched()
+    }
+
+    suspend fun setBracket(id: Long, bracket: Int?) {
+        dao.setBracket(id, bracket, now())
+        touched()
+    }
+
+    suspend fun refreshStale() {
+        refreshCards(dao.staleCardIds())
     }
 
     suspend fun setCommander(deckId: Long, oracleId: String, on: Boolean) = db.withTransaction {
@@ -375,7 +385,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 SyncEntry(it.cardId, it.quantity, it.foilQuantity, it.printingChosen, it.addedAt, it.updatedAt)
             },
             decks = decks.map {
-                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt)
+                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt, it.bracket)
             },
             deckCards = dao.allDeckCards().mapNotNull { dc ->
                 uidById[dc.deckId]?.let { SyncDeckCard(it, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt, dc.board) }
@@ -415,6 +425,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                         commander2 = d.commander2,
                         uid = d.uid,
                         updatedAt = d.updatedAt,
+                        bracket = d.bracket,
                     )
                 )
             } else {
@@ -426,6 +437,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                         commander1 = d.commander1,
                         commander2 = d.commander2,
                         updatedAt = d.updatedAt,
+                        bracket = d.bracket,
                     )
                 )
                 idByUid[d.uid] = existing.id
@@ -519,7 +531,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 SyncEntry(it.cardId, it.quantity, it.foilQuantity, it.printingChosen, it.addedAt, it.updatedAt)
             },
             decks = decks.filter { it.updatedAt > since || it.uid in referenced }.map {
-                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt)
+                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt, it.bracket)
             },
             deckCards = deckCards,
             tombstones = dao.tombstonesSince(since).map { Tombstone(it.kind, it.itemKey, it.deletedAt) },
@@ -548,6 +560,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                             commander2 = d.commander2,
                             uid = d.uid,
                             updatedAt = d.updatedAt,
+                            bracket = d.bracket,
                         )
                     )
                 } else {
@@ -559,6 +572,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                             commander1 = d.commander1,
                             commander2 = d.commander2,
                             updatedAt = d.updatedAt,
+                            bracket = d.bracket,
                         )
                     )
                 }

@@ -35,6 +35,9 @@ data class CardEntity(
     val updatedAt: Long,
     val legalities: String = "",
     val backImage: String? = null,
+    val oracleText: String = "",
+    val keywords: String = "",
+    val edhrecRank: Int? = null,
 )
 
 @Entity(tableName = "entries")
@@ -59,6 +62,7 @@ data class DeckEntity(
     val commander2: String? = null,
     val uid: String = UUID.randomUUID().toString(),
     val updatedAt: Long = 0,
+    val bracket: Int? = null,
 )
 
 val DeckEntity.isCommander: Boolean get() = format == FORMAT_COMMANDER

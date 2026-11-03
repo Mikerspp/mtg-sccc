@@ -12,7 +12,13 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Swipe left/right on a card page to move through the list.
 - Decks with main, sideboard and maybeboard. Shows what you're missing and what's shared: a card you own fewer copies of than your decks need is flagged "shared".
 - Missing cards list with cost to finish. Copy it, or add it all to your wants.
-- Deck stats: mana curve, types, mana symbols, lands, value.
+- Deck dashboard (all formats):
+  - Combos from Commander Spellbook: in the deck, one card away (shows if you own it), and combos your library could build.
+  - Power level (Commander): bracket estimate with Game Changers, mass land denial, extra turns and two-card combos. Set a target bracket to see what breaks it.
+  - Roles: ramp, draw, removal, wipes, counters, tutors, protection, lands, with common Commander aims.
+  - Theme: how much of the deck fits the commander, top themes and creature types. Link to the commander on EDHREC.
+  - Curve, types, mana symbols, value.
+  - Upgrades from your library: cards you own that fill a gap or fit the theme, ranked by EDHREC popularity.
 - Formats: Casual, Standard, Pioneer, Modern, Legacy, Vintage, Pauper, Commander. Flags banned and not-legal cards, copy limits and deck size.
 - Add cards with search and filters (color, type, mana value, commander colors, legal only), from your library or all cards.
 - Pick the commander when you create the deck. Duplicate decks.

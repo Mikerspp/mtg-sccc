@@ -35,6 +35,7 @@ data class SyncDeck(
     val commander1: String?,
     val commander2: String?,
     val updatedAt: Long,
+    val bracket: Int? = null,
 )
 
 data class SyncDeckCard(
@@ -159,6 +160,7 @@ object SyncCodec {
                 .put("commander1", d.commander1 ?: JSONObject.NULL)
                 .put("commander2", d.commander2 ?: JSONObject.NULL)
                 .put("updatedAt", d.updatedAt)
+                .put("bracket", d.bracket ?: JSONObject.NULL)
         }))
         .put("deckCards", JSONArray(s.deckCards.map { dc ->
             JSONObject()
@@ -228,6 +230,7 @@ object SyncCodec {
                     commander1 = d.nullableString("commander1"),
                     commander2 = d.nullableString("commander2"),
                     updatedAt = d.optLong("updatedAt"),
+                    bracket = if (d.has("bracket") && !d.isNull("bracket")) d.optInt("bracket") else null,
                 )
             },
             deckCards = o.objects("deckCards").map { dc ->
@@ -287,6 +290,9 @@ object SyncCodec {
         .put("updatedAt", c.updatedAt)
         .put("legalities", c.legalities)
         .put("backImage", c.backImage ?: JSONObject.NULL)
+        .put("oracleText", c.oracleText)
+        .put("keywords", c.keywords)
+        .put("edhrecRank", c.edhrecRank ?: JSONObject.NULL)
 
     fun cardFromJson(o: JSONObject) = CardEntity(
         id = o.getString("id"),
@@ -309,6 +315,9 @@ object SyncCodec {
         updatedAt = o.optLong("updatedAt"),
         legalities = o.optString("legalities"),
         backImage = o.nullableString("backImage"),
+        oracleText = o.optString("oracleText"),
+        keywords = o.optString("keywords"),
+        edhrecRank = if (o.has("edhrecRank") && !o.isNull("edhrecRank")) o.optInt("edhrecRank") else null,
     )
 
     private fun JSONObject.objects(key: String): List<JSONObject> {

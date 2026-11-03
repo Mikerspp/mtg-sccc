@@ -20,7 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.mikerspp.mtglibrary.data.BOARD_MAIN
+import com.mikerspp.mtglibrary.data.BOARD_MAYBE
 import com.mikerspp.mtglibrary.data.BOARD_SIDE
 import com.mikerspp.mtglibrary.data.DeckFormat
 import com.mikerspp.mtglibrary.data.DeckReport
@@ -58,7 +61,7 @@ import com.mikerspp.mtglibrary.ui.AddCardsPanel
 import com.mikerspp.mtglibrary.ui.BoardChips
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.DeckRow
-import com.mikerspp.mtglibrary.ui.DeckStatsDialog
+import com.mikerspp.mtglibrary.ui.DeckDashboard
 import com.mikerspp.mtglibrary.ui.DeckSummaryLine
 import com.mikerspp.mtglibrary.ui.FormatDialog
 import com.mikerspp.mtglibrary.ui.ImportDeckPanel
@@ -181,14 +184,12 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
     var delete by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
     var formatDialog by remember { mutableStateOf(false) }
-    var stats by remember { mutableStateOf(false) }
+    var dashboard by remember(uid) { mutableStateOf(false) }
     var missing by remember { mutableStateOf(false) }
     var message by remember(uid) { mutableStateOf<String?>(null) }
 
     val report = remember(lines, deck) { DeckReport(lines, deck.format, deck.commander1, deck.commander2) }
-    val pending = remember(lines, report.format) {
-        if (report.format.checked) lines.filter { it.card.legalities.isEmpty() }.map { it.card.id }.toSet() else emptySet()
-    }
+    val pending = remember(lines) { lines.filter { it.card.legalities.isEmpty() }.map { it.card.id }.toSet() }
     LaunchedEffect(pending) {
         if (pending.isEmpty()) return@LaunchedEffect
         delay(500)
@@ -213,7 +214,12 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(deck.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ViewMenu(view)
+                OutlinedButton(onClick = { dashboard = !dashboard }) {
+                    Icon(if (dashboard) Icons.Default.Style else Icons.Default.Insights, null)
+                    Text(if (dashboard) "Cards" else "Dashboard", Modifier.padding(start = 4.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                if (!dashboard) ViewMenu(view)
                 FilledTonalButton(onClick = { add = true }) {
                     Icon(Icons.Default.Add, null)
                     Text("Add cards", Modifier.padding(start = 4.dp))
@@ -222,7 +228,7 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         val close = { menu = false }
-                        MenuEntry("Stats", close) { stats = true }
+                        MenuEntry(if (dashboard) "Cards" else "Dashboard", close) { dashboard = !dashboard }
                         MenuEntry("Missing cards", close) { missing = true }
                         MenuEntry("Copy deck list", close) {
                             clipboard.setText(AnnotatedString(deckText(report)))
@@ -236,13 +242,28 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
                 }
             }
             DeckSummaryLine(report, onMissing = { missing = true })
-            BoardChips(report, board, { board = it }, Modifier.padding(top = 4.dp))
+            if (!dashboard) BoardChips(report, board, { board = it }, Modifier.padding(top = 4.dp))
             if (report.commanderFormat && !report.hasCommander) {
                 Text("Open a card in this deck and click Set as commander.", style = MaterialTheme.typography.bodySmall)
             }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
-        CardCollection(
+        if (dashboard) {
+            DeckDashboard(
+                report = report,
+                owned = owned,
+                targetBracket = deck.bracket,
+                spellbook = repo.spellbook,
+                onTarget = { repo.setBracket(uid, it) },
+                onAdd = { repo.addToDeck(uid, it, 1, BOARD_MAYBE) },
+                onAddByName = { name ->
+                    val card = repo.lookupByName(name)
+                    if (card != null) repo.addToDeck(uid, card, 1, BOARD_MAYBE)
+                    card != null
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else CardCollection(
             items = items,
             state = view,
             onOpen = { selectedCard = it.card.id },
@@ -291,7 +312,6 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
             formatDialog = false
         }
     }
-    if (stats) DeckStatsDialog(report, onDismiss = { stats = false })
     if (missing) {
         MissingDialog(report, onDismiss = { missing = false }) { cards -> cards.forEach { repo.addWant(it) } }
     }

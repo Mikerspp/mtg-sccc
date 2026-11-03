@@ -104,6 +104,12 @@ interface MtgDao {
     @Query("UPDATE decks SET format = :format, updatedAt = :now WHERE id = :id")
     suspend fun setFormat(id: Long, format: String, now: Long)
 
+    @Query("UPDATE decks SET bracket = :bracket, updatedAt = :now WHERE id = :id")
+    suspend fun setBracket(id: Long, bracket: Int?, now: Long)
+
+    @Query("SELECT id FROM cards WHERE legalities = ''")
+    suspend fun staleCardIds(): List<String>
+
     @Upsert
     suspend fun upsertDeck(deck: DeckEntity)
 

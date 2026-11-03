@@ -347,7 +347,7 @@ private fun pips(cost: String, color: Char): Int = PIP.findAll(cost.substringBef
 private fun price(card: CardEntity): Double = card.priceEur ?: card.priceEurFoil ?: 0.0
 
 @Composable
-fun DeckStatsDialog(report: DeckReport, onDismiss: () -> Unit) {
+fun DeckStatsContent(report: DeckReport) {
     val main = report.board(BOARD_MAIN)
     val lands = main.filter { primaryType(it.card.typeLine) == "Land" }.sumOf { it.quantity }
     val spells = main.filter { primaryType(it.card.typeLine) != "Land" }
@@ -360,66 +360,59 @@ fun DeckStatsDialog(report: DeckReport, onDismiss: () -> Unit) {
     val pipCounts = "WUBRG".map { c -> c to main.sumOf { pips(it.card.manaCost, c) * it.quantity } }.filter { it.second > 0 }
     val value = report.lines.filter { it.board != BOARD_MAYBE }.sumOf { it.quantity * price(it.card) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Deck stats") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Mana curve", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                val top = maxOf(curve.maxOrNull() ?: 0, 1)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-                    curve.forEachIndexed { mv, n ->
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("$n", style = MaterialTheme.typography.labelSmall)
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height((90f * n / top).dp.coerceAtLeast(2.dp))
-                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            Text(if (mv == 7) "7+" else "$mv", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                Text(
-                    "Lands $lands · Spells $spellCount · Avg mana value ${"%.2f".format(average)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                HorizontalDivider()
-                Text("Types", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                types.forEach { (type, n, _) ->
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(type, Modifier.weight(1f))
-                        Text("$n")
-                    }
-                }
-                if (pipCounts.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text("Mana symbols", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pipCounts.forEach { (c, n) ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(manaColors(c.toString()).first())
-                                )
-                                Text(" $n")
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider()
-                Text("Value ${euro(value)}", style = MaterialTheme.typography.titleSmall)
-                if (report.missing > 0) {
-                    Text("To finish ${euro(report.missingCost)} (${report.missing} cards)", style = MaterialTheme.typography.bodyMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Mana curve", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        val top = maxOf(curve.maxOrNull() ?: 0, 1)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+            curve.forEachIndexed { mv, n ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$n", style = MaterialTheme.typography.labelSmall)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height((90f * n / top).dp.coerceAtLeast(2.dp))
+                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Text(if (mv == 7) "7+" else "$mv", style = MaterialTheme.typography.labelSmall)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+        Text(
+            "Lands $lands · Spells $spellCount · Avg mana value ${"%.2f".format(average)}",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        HorizontalDivider()
+        Text("Types", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        types.forEach { (type, n, _) ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(type, Modifier.weight(1f))
+                Text("$n")
+            }
+        }
+        if (pipCounts.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Mana symbols", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pipCounts.forEach { (c, n) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(manaColors(c.toString()).first())
+                        )
+                        Text(" $n")
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+        Text("Value ${euro(value)}", style = MaterialTheme.typography.titleSmall)
+        if (report.missing > 0) {
+            Text("To finish ${euro(report.missingCost)} (${report.missing} cards)", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 @Composable

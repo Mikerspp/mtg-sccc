@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,7 +64,6 @@ import com.mikerspp.mtglibrary.ui.BoardChips
 import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.DeckRow
-import com.mikerspp.mtglibrary.ui.DeckStatsDialog
 import com.mikerspp.mtglibrary.ui.DeckSummaryLine
 import com.mikerspp.mtglibrary.ui.FormatDialog
 import com.mikerspp.mtglibrary.ui.MissingDialog
@@ -150,7 +150,14 @@ fun DecksScreen(onDeck: (Long) -> Unit, onImport: () -> Unit) {
 }
 
 @Composable
-fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onScan: () -> Unit, onDeck: (Long) -> Unit) {
+fun DeckScreen(
+    deckId: Long,
+    onBack: () -> Unit,
+    onCard: (String) -> Unit,
+    onScan: () -> Unit,
+    onDeck: (Long) -> Unit,
+    onDashboard: () -> Unit,
+) {
     val context = LocalContext.current
     val repo = context.repo
     val scope = rememberCoroutineScope()
@@ -163,14 +170,11 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
     var delete by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
     var formatDialog by remember { mutableStateOf(false) }
-    var stats by remember { mutableStateOf(false) }
     var missing by remember { mutableStateOf(false) }
 
     val d = deck
     val report = remember(lines, d) { DeckReport(lines, d?.format ?: FORMAT_NORMAL, d?.commander1, d?.commander2) }
-    val pending = remember(lines, report.format) {
-        if (report.format.checked) lines.filter { it.card.legalities.isEmpty() }.map { it.card.id }.toSet() else emptySet()
-    }
+    val pending = remember(lines) { lines.filter { it.card.legalities.isEmpty() }.map { it.card.id }.toSet() }
     LaunchedEffect(pending) {
         if (pending.isEmpty()) return@LaunchedEffect
         delay(500)
@@ -206,12 +210,13 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
                         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     },
                     actions = {
+                        IconButton(onClick = onDashboard) { Icon(Icons.Default.Insights, "Dashboard") }
                         IconButton(onClick = onScan) { Icon(Icons.Default.CameraAlt, "Scan into this deck") }
                         ViewMenu(view)
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             val close = { menu = false }
-                            MenuEntry("Stats", close) { stats = true }
+                            MenuEntry("Dashboard", close) { onDashboard() }
                             MenuEntry("Missing cards", close) { missing = true }
                             MenuEntry("Export", close) {
                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -301,7 +306,6 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
             formatDialog = false
         }
     }
-    if (stats) DeckStatsDialog(report, onDismiss = { stats = false })
     if (missing) {
         MissingDialog(report, onDismiss = { missing = false }) { cards ->
             cards.forEach { context.tradeStore.addWant(it) }

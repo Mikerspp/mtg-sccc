@@ -47,6 +47,7 @@ import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.isDark
 import com.mikerspp.mtglibrary.ui.card.CardScreen
 import com.mikerspp.mtglibrary.ui.collection.CollectionScreen
+import com.mikerspp.mtglibrary.ui.decks.DashboardScreen
 import com.mikerspp.mtglibrary.ui.decks.DeckScreen
 import com.mikerspp.mtglibrary.ui.decks.DecksScreen
 import com.mikerspp.mtglibrary.ui.decks.ImportDeckScreen
@@ -104,6 +105,11 @@ private fun AppNav() {
             } catch (e: Exception) {
                 Unit
             }
+        }
+        try {
+            context.repo.refreshStale()
+        } catch (e: Exception) {
+            Unit
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -226,7 +232,11 @@ private fun AppNav() {
                         nav.popBackStack()
                         nav.navigate("deck/$id")
                     },
+                    onDashboard = { nav.navigate("dashboard/${e.arguments?.getLong("id") ?: 0L}") },
                 )
+            }
+            composable("dashboard/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
+                DashboardScreen(deckId = e.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
             }
         }
     }

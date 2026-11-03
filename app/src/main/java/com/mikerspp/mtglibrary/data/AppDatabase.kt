@@ -58,6 +58,10 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE cards ADD COLUMN legalities TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE cards ADD COLUMN backImage TEXT")
+        db.execSQL("ALTER TABLE cards ADD COLUMN oracleText TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE cards ADD COLUMN keywords TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE cards ADD COLUMN edhrecRank INTEGER")
+        db.execSQL("ALTER TABLE decks ADD COLUMN bracket INTEGER")
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS `deck_cards_new` (`deckId` INTEGER NOT NULL, `oracleId` TEXT NOT NULL, `cardId` TEXT NOT NULL, " +
                 "`quantity` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `board` TEXT NOT NULL, PRIMARY KEY(`deckId`, `oracleId`, `board`))"

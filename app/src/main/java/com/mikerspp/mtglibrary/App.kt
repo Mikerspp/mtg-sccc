@@ -16,6 +16,7 @@ import com.mikerspp.mtglibrary.data.MIGRATION_3_4
 import com.mikerspp.mtglibrary.data.MIGRATION_6_7
 import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.Scryfall
+import com.mikerspp.mtglibrary.data.Spellbook
 import com.mikerspp.mtglibrary.data.USER_AGENT
 import com.mikerspp.mtglibrary.sync.SyncClient
 import com.mikerspp.mtglibrary.trade.MIGRATION_4_5
@@ -47,6 +48,8 @@ class App : Application(), SingletonImageLoader.Factory {
 
     val importService: DeckImportService by lazy { DeckImportService(Scryfall()) }
 
+    val spellbook: Spellbook by lazy { Spellbook() }
+
     val themeState: ThemeState by lazy { ThemeState(getSharedPreferences("app", MODE_PRIVATE)) }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
@@ -75,6 +78,9 @@ val Context.syncClient: SyncClient
 
 val Context.importService: DeckImportService
     get() = (applicationContext as App).importService
+
+val Context.spellbook: Spellbook
+    get() = (applicationContext as App).spellbook
 
 val Context.appScope: CoroutineScope
     get() = (applicationContext as App).scope

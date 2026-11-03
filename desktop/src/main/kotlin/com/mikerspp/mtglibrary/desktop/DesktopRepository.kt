@@ -14,6 +14,7 @@ import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
 import com.mikerspp.mtglibrary.data.STATUS_DONE
 import com.mikerspp.mtglibrary.data.STATUS_PENDING
 import com.mikerspp.mtglibrary.data.Scryfall
+import com.mikerspp.mtglibrary.data.Spellbook
 import com.mikerspp.mtglibrary.data.SyncBinder
 import com.mikerspp.mtglibrary.data.SyncWant
 import com.mikerspp.mtglibrary.data.lockedByCard
@@ -62,6 +63,7 @@ data class DeckInfo(
 class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private val api = Scryfall()
     val importService = DeckImportService(api)
+    val spellbook = Spellbook()
     private val file = File(dir, "library.json")
     private val seqFile = File(dir, "sync-seq.json")
     private var saveJob: Job? = null
@@ -333,6 +335,10 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     fun renameDeck(uid: String, name: String) = updateDeck(uid) { it.copy(name = name) }
 
     fun setFormat(uid: String, format: String) = updateDeck(uid) { it.copy(format = format) }
+
+    fun setBracket(uid: String, bracket: Int?) = updateDeck(uid) { it.copy(bracket = bracket) }
+
+    suspend fun refreshStale() = refreshCards(lib.value.cards.values.filter { it.legalities.isEmpty() }.map { it.id })
 
     fun setCommander(uid: String, oracleId: String, on: Boolean) = updateDeck(uid) { d ->
         if (on) {

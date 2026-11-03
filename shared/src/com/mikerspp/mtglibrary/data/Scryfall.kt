@@ -152,6 +152,9 @@ fun parseCard(o: JSONObject): CardEntity {
         updatedAt = System.currentTimeMillis(),
         legalities = encodeLegalities(o.optJSONObject("legalities")),
         backImage = if (o.has("image_uris")) "" else faceList.getOrNull(1)?.optJSONObject("image_uris")?.str("normal") ?: "",
+        oracleText = o.str("oracle_text") ?: faceList.mapNotNull { it.str("oracle_text") }.joinToString("\n//\n"),
+        keywords = o.optJSONArray("keywords")?.strings()?.joinToString(",") ?: "",
+        edhrecRank = if (o.has("edhrec_rank") && !o.isNull("edhrec_rank")) o.optInt("edhrec_rank") else null,
     )
 }
 
