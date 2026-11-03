@@ -10,6 +10,7 @@ data class DeckLineIn(
     val commander: Boolean = false,
     val foil: Boolean = false,
     val scryfallId: String? = null,
+    val board: String = BOARD_MAIN,
 )
 
 data class ParsedDeck(val name: String?, val lines: List<DeckLineIn>)
@@ -18,19 +19,29 @@ data class PreconInfo(val code: String, val fileName: String, val name: String, 
     val isCommander: Boolean get() = type.contains("Commander", ignoreCase = true)
 }
 
-data class ImportLine(val card: CardEntity, val quantity: Int, val foil: Boolean, val commander: Boolean, val exact: Boolean)
+data class ImportLine(
+    val card: CardEntity,
+    val quantity: Int,
+    val foil: Boolean,
+    val commander: Boolean,
+    val exact: Boolean,
+    val board: String = BOARD_MAIN,
+)
 
 data class ImportPlan(
     val name: String,
-    val commanderDeck: Boolean,
+    val format: String,
     val lines: List<ImportLine>,
     val missing: List<String>,
 ) {
+    val commanderDeck: Boolean get() = format == FORMAT_COMMANDER
     val commanders: List<String> get() = lines.filter { it.commander }.map { it.card.oracleId }.distinct().take(2)
     val total: Int get() = lines.sumOf { it.quantity }
 }
 
-private val SECTIONS_SKIP = setOf("sideboard", "maybeboard", "considering", "tokens", "token", "companion", "attractions", "stickers")
+private val SECTIONS_SKIP = setOf("tokens", "token", "companion", "attractions", "stickers")
+private val SECTIONS_SIDE = setOf("sideboard", "side", "side board")
+private val SECTIONS_MAYBE = setOf("maybeboard", "maybe", "considering", "maybe board")
 private val SECTIONS_MAIN = setOf("deck", "main", "mainboard", "main deck", "maindeck", "library")
 private val SECTIONS_COMMANDER = setOf("commander", "commanders", "command zone")
 private val QTY = Regex("^(\\d+)\\s*[xX]?\\s+(.+)$")
@@ -48,6 +59,8 @@ fun parseDecklist(text: String): ParsedDeck {
             when {
                 header in SECTIONS_COMMANDER -> section = "commander"
                 header in SECTIONS_MAIN -> section = "main"
+                header in SECTIONS_SIDE -> section = BOARD_SIDE
+                header in SECTIONS_MAYBE -> section = BOARD_MAYBE
                 header in SECTIONS_SKIP -> section = "skip"
                 header.startsWith("name ") -> name = line.trimStart('/', '#', ' ').removeRange(0, 5).trim()
             }
@@ -61,6 +74,14 @@ fun parseDecklist(text: String): ParsedDeck {
             }
             header in SECTIONS_MAIN -> {
                 section = "main"
+                return@forEach
+            }
+            header in SECTIONS_SIDE -> {
+                section = BOARD_SIDE
+                return@forEach
+            }
+            header in SECTIONS_MAYBE -> {
+                section = BOARD_MAYBE
                 return@forEach
             }
             header in SECTIONS_SKIP -> {
@@ -96,6 +117,7 @@ fun parseDecklist(text: String): ParsedDeck {
                 number = sn?.groupValues?.get(3)?.takeIf { it.isNotEmpty() },
                 commander = commander,
                 foil = foil,
+                board = if (section == BOARD_SIDE || section == BOARD_MAYBE) section else BOARD_MAIN,
             )
         )
     }
@@ -135,7 +157,7 @@ class DeckImportService(private val api: Scryfall) {
     suspend fun preconLines(p: PreconInfo): ParsedDeck {
         val data = JSONObject(api.getText("https://mtgjson.com/api/v5/decks/${p.fileName}.json")).getJSONObject("data")
         val out = ArrayList<DeckLineIn>()
-        fun read(key: String, commander: Boolean) {
+        fun read(key: String, commander: Boolean, board: String = BOARD_MAIN) {
             val arr = data.optJSONArray(key) ?: return
             for (i in 0 until arr.length()) {
                 val c = arr.getJSONObject(i)
@@ -150,12 +172,14 @@ class DeckImportService(private val api: Scryfall) {
                         commander = commander,
                         foil = c.optBoolean("isFoil") || c.optString("finish") == "foil",
                         scryfallId = c.optJSONObject("identifiers")?.optString("scryfallId")?.ifEmpty { null },
+                        board = board,
                     )
                 )
             }
         }
         read("commander", true)
         read("mainBoard", false)
+        read("sideBoard", false, BOARD_SIDE)
         return ParsedDeck(data.optString("name", p.name), out)
     }
 
@@ -176,7 +200,7 @@ class DeckImportService(private val api: Scryfall) {
         else -> Ident(JSONObject().put("name", line.name), { sameName(it, line.name) }, false)
     }
 
-    suspend fun resolve(parsed: ParsedDeck, name: String, commanderDeck: Boolean?): ImportPlan {
+    suspend fun resolve(parsed: ParsedDeck, name: String, format: String?): ImportPlan {
         val lines = parsed.lines
         val found = arrayOfNulls<CardEntity>(lines.size)
         val exact = BooleanArray(lines.size)
@@ -194,12 +218,12 @@ class DeckImportService(private val api: Scryfall) {
             }
         }
         val resolved = lines.indices.mapNotNull { i ->
-            found[i]?.let { ImportLine(it, lines[i].quantity, lines[i].foil, lines[i].commander, exact[i]) }
+            found[i]?.let { ImportLine(it, lines[i].quantity, lines[i].foil, lines[i].commander, exact[i], lines[i].board) }
         }
         val missing = lines.indices.filter { found[it] == null }.map { lines[it].name }
         return ImportPlan(
             name = name,
-            commanderDeck = commanderDeck ?: resolved.any { it.commander },
+            format = format ?: if (resolved.any { it.commander }) FORMAT_COMMANDER else FORMAT_NORMAL,
             lines = resolved,
             missing = missing,
         )

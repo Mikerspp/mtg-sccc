@@ -190,12 +190,10 @@ fun ScanScreen(initialDeckId: Long? = null, onCard: (String) -> Unit, onBack: ((
         AddByNameDialog(onDismiss = { addDialog = false }, addToLibrary = false, onAdded = { vm.manual(it) })
     }
     if (newDeck) {
-        NewDeckDialog(onDismiss = { newDeck = false }) { name, commander ->
-            scope.launch {
-                val id = repo.createDeck(name, commander)
-                vm.setTarget(id)
-                newDeck = false
-            }
+        NewDeckDialog(onDismiss = { newDeck = false }, suggestCommanders = { repo.commanderSuggestions(it) }) { name, format, commanders ->
+            val id = repo.createDeckNamed(name, format, commanders)
+            vm.setTarget(id)
+            newDeck = false
         }
     }
 }

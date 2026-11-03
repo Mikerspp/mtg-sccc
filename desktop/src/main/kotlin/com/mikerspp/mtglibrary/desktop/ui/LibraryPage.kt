@@ -360,8 +360,8 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
         val candidates = remember(chosen) {
             chosen.mapNotNull { repo.lib.value.cards[it] }.filter { canBeCommander(it) }.distinctBy { it.oracleId }
         }
-        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, commander, commanders ->
-            val uid = repo.createDeckWith(name, commander, chosen, commanders)
+        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, format, commanders ->
+            val uid = repo.createDeckWith(name, format, chosen, commanders)
             makeDeck = false
             selection = emptySet()
             onOpenDeck(uid)

@@ -96,6 +96,15 @@ class Scryfall {
         return out
     }
 
+    suspend fun search(query: String): List<CardEntity> {
+        val (code, text) = call("$base/cards/search?order=name&q=" + enc(query))
+        return when (code) {
+            200 -> JSONObject(text).getJSONArray("data").let { data -> (0 until data.length()).map { parseCard(data.getJSONObject(it)) } }
+            404 -> emptyList()
+            else -> throw IOException("Scryfall error $code")
+        }
+    }
+
     suspend fun collection(identifiers: List<JSONObject>): List<CardEntity> {
         val body = JSONObject().put("identifiers", JSONArray(identifiers)).toString()
         val (code, text) = call("$base/cards/collection", body)
@@ -141,5 +150,20 @@ fun parseCard(o: JSONObject): CardEntity {
         priceEurFoil = prices?.str("eur_foil")?.toDoubleOrNull(),
         releasedAt = o.optString("released_at"),
         updatedAt = System.currentTimeMillis(),
+        legalities = encodeLegalities(o.optJSONObject("legalities")),
+        backImage = if (o.has("image_uris")) "" else faceList.getOrNull(1)?.optJSONObject("image_uris")?.str("normal") ?: "",
     )
+}
+
+private fun encodeLegalities(o: JSONObject?): String {
+    if (o == null) return ""
+    return DeckFormat.entries.filter { it.checked }.joinToString(",") { f ->
+        val code = when (o.optString(f.id)) {
+            "legal" -> 'l'
+            "banned" -> 'b'
+            "restricted" -> 'r'
+            else -> 'n'
+        }
+        "${f.id}:$code"
+    }
 }

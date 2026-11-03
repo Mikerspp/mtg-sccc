@@ -16,7 +16,7 @@ import com.mikerspp.mtglibrary.trade.WantEntity
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -51,5 +51,22 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
             "CREATE TABLE IF NOT EXISTS `tombstones` (`kind` TEXT NOT NULL, `itemKey` TEXT NOT NULL, " +
                 "`deletedAt` INTEGER NOT NULL, PRIMARY KEY(`kind`, `itemKey`))"
         )
+    }
+}
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cards ADD COLUMN legalities TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE cards ADD COLUMN backImage TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `deck_cards_new` (`deckId` INTEGER NOT NULL, `oracleId` TEXT NOT NULL, `cardId` TEXT NOT NULL, " +
+                "`quantity` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `board` TEXT NOT NULL, PRIMARY KEY(`deckId`, `oracleId`, `board`))"
+        )
+        db.execSQL(
+            "INSERT INTO deck_cards_new (deckId, oracleId, cardId, quantity, updatedAt, board) " +
+                "SELECT deckId, oracleId, cardId, quantity, updatedAt, 'main' FROM deck_cards"
+        )
+        db.execSQL("DROP TABLE deck_cards")
+        db.execSQL("ALTER TABLE deck_cards_new RENAME TO deck_cards")
     }
 }

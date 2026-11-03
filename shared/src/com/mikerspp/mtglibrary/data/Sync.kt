@@ -43,11 +43,20 @@ data class SyncDeckCard(
     val cardId: String,
     val quantity: Int,
     val updatedAt: Long,
+    val board: String = BOARD_MAIN,
 ) {
-    val key: String get() = deckCardKey(deckUid, oracleId)
+    val key: String get() = deckCardKey(deckUid, oracleId, board)
 }
 
-fun deckCardKey(deckUid: String, oracleId: String) = "$deckUid|$oracleId"
+fun deckCardKey(deckUid: String, oracleId: String, board: String = BOARD_MAIN) =
+    if (board == BOARD_MAIN) "$deckUid|$oracleId" else "$deckUid|$oracleId|$board"
+
+data class DeckCardRef(val deckUid: String, val oracleId: String, val board: String)
+
+fun parseDeckCardKey(key: String): DeckCardRef {
+    val parts = key.split("|")
+    return DeckCardRef(parts[0], parts.getOrElse(1) { "" }, parts.getOrElse(2) { BOARD_MAIN })
+}
 
 data class Tombstone(val kind: String, val key: String, val deletedAt: Long)
 
@@ -158,6 +167,7 @@ object SyncCodec {
                 .put("cardId", dc.cardId)
                 .put("quantity", dc.quantity)
                 .put("updatedAt", dc.updatedAt)
+                .put("board", dc.board)
         }))
         .put("tombstones", JSONArray(s.tombstones.map { t ->
             JSONObject().put("kind", t.kind).put("key", t.key).put("deletedAt", t.deletedAt)
@@ -227,6 +237,7 @@ object SyncCodec {
                     cardId = dc.getString("cardId"),
                     quantity = dc.optInt("quantity"),
                     updatedAt = dc.optLong("updatedAt"),
+                    board = dc.optString("board", BOARD_MAIN).ifEmpty { BOARD_MAIN },
                 )
             },
             tombstones = o.objects("tombstones").map { t ->
@@ -274,6 +285,8 @@ object SyncCodec {
         .put("priceEurFoil", c.priceEurFoil ?: JSONObject.NULL)
         .put("releasedAt", c.releasedAt)
         .put("updatedAt", c.updatedAt)
+        .put("legalities", c.legalities)
+        .put("backImage", c.backImage ?: JSONObject.NULL)
 
     fun cardFromJson(o: JSONObject) = CardEntity(
         id = o.getString("id"),
@@ -294,6 +307,8 @@ object SyncCodec {
         priceEurFoil = if (o.isNull("priceEurFoil")) null else o.optDouble("priceEurFoil"),
         releasedAt = o.optString("releasedAt"),
         updatedAt = o.optLong("updatedAt"),
+        legalities = o.optString("legalities"),
+        backImage = o.nullableString("backImage"),
     )
 
     private fun JSONObject.objects(key: String): List<JSONObject> {

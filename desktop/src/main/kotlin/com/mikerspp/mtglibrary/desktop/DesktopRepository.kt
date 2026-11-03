@@ -1,12 +1,14 @@
 package com.mikerspp.mtglibrary.desktop
 
+import com.mikerspp.mtglibrary.data.BOARD_MAIN
+import com.mikerspp.mtglibrary.data.BOARD_MAYBE
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.Csv
 import com.mikerspp.mtglibrary.data.DeckImportService
 import com.mikerspp.mtglibrary.data.DeckLine
+import com.mikerspp.mtglibrary.data.DeckReport
 import com.mikerspp.mtglibrary.data.ImportPlan
 import com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
-import com.mikerspp.mtglibrary.data.FORMAT_NORMAL
 import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
 import com.mikerspp.mtglibrary.data.STATUS_DONE
@@ -52,12 +54,10 @@ data class DeckInfo(
     val total: Int,
     val missing: Int,
     val identity: String,
+    val shared: Int,
 ) {
     val isCommander: Boolean get() = format == FORMAT_COMMANDER
 }
-
-fun combineIdentity(vararg parts: String?): String =
-    parts.filterNotNull().joinToString("").toSet().sortedBy { "WUBRG".indexOf(it) }.joinToString("")
 
 class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private val api = Scryfall()
@@ -158,35 +158,35 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     }
 
     private fun summaries(l: Lib): List<DeckInfo> {
-        val counts = deckCounts(l)
-        val byOracle = l.cards.values.associateBy { it.oracleId }
-        val cardsByDeck = l.deckCards.values.groupBy { it.deckUid }
+        val all = allLines(l)
         return l.decks.values.map { d ->
-            val list = cardsByDeck[d.uid].orEmpty()
+            val r = DeckReport(all[d.uid].orEmpty(), d.format, d.commander1, d.commander2)
             DeckInfo(
                 uid = d.uid,
                 name = d.name,
                 format = d.format,
                 commander1 = d.commander1,
                 commander2 = d.commander2,
-                total = list.sumOf { it.quantity },
-                missing = list.sumOf { maxOf(it.quantity - (counts[it.oracleId] ?: 0), 0) },
-                identity = combineIdentity(
-                    d.commander1?.let { byOracle[it]?.colorIdentity },
-                    d.commander2?.let { byOracle[it]?.colorIdentity },
-                ),
+                total = r.total,
+                missing = r.missing,
+                identity = r.identity,
+                shared = r.shared,
             )
         }.sortedBy { it.name.lowercase() }
     }
 
-    private fun lines(l: Lib, uid: String): List<DeckLine> {
+    private fun allLines(l: Lib, only: String? = null): Map<String, List<DeckLine>> {
         val counts = deckCounts(l)
         val printing = ownedPrinting(l)
-        return l.deckCards.values.filter { it.deckUid == uid }.mapNotNull { dc ->
+        val needed = HashMap<String, Int>()
+        l.deckCards.values.forEach { if (it.board != BOARD_MAYBE) needed[it.oracleId] = (needed[it.oracleId] ?: 0) + it.quantity }
+        return l.deckCards.values.filter { only == null || it.deckUid == only }.mapNotNull { dc ->
             val card = printing[dc.oracleId] ?: l.cards[dc.cardId] ?: return@mapNotNull null
-            DeckLine(card, dc.quantity, counts[dc.oracleId] ?: 0)
-        }
+            dc.deckUid to DeckLine(card, dc.quantity, counts[dc.oracleId] ?: 0, dc.board, needed[dc.oracleId] ?: 0)
+        }.groupBy({ it.first }, { it.second })
     }
+
+    private fun lines(l: Lib, uid: String): List<DeckLine> = allLines(l, uid)[uid].orEmpty()
 
     fun ownedCopies(oracleId: String): Int = ownedCounts(lib.value)[oracleId] ?: 0
 
@@ -260,6 +260,30 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     suspend fun autocomplete(query: String): List<String> = withContext(Dispatchers.IO) { api.autocomplete(query) }
 
+    suspend fun searchCards(query: String): List<CardEntity> = withContext(Dispatchers.IO) { api.search(query) }
+
+    suspend fun commanderSuggestions(query: String): List<String> {
+        val local = owned.value.map { it.card }
+            .filter { c ->
+                val front = c.typeLine.substringBefore("//")
+                c.name.contains(query, ignoreCase = true) && front.contains("Legendary") && front.contains("Creature")
+            }
+            .map { it.name }
+        val remote = try {
+            searchCards("is:commander game:paper $query").map { it.name }
+        } catch (e: java.io.IOException) {
+            emptyList()
+        }
+        return (local + remote).distinct()
+    }
+
+    suspend fun refreshCards(ids: Collection<String>) {
+        ids.distinct().chunked(75).forEach { chunk ->
+            val cards = withContext(Dispatchers.IO) { api.collection(chunk.map { JSONObject().put("id", it) }) }
+            mutate { it.putCards(cards) }
+        }
+    }
+
     suspend fun prints(oracleId: String): List<CardEntity> = withContext(Dispatchers.IO) { api.prints(oracleId) }
 
     suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
@@ -272,13 +296,33 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         }
     }
 
-    fun createDeck(name: String, commander: Boolean): String {
+    fun createDeck(name: String, format: String): String {
         val t = now()
         val uid = UUID.randomUUID().toString()
-        mutate {
-            it.putDeck(SyncDeck(uid, name, t, if (commander) FORMAT_COMMANDER else FORMAT_NORMAL, null, null, t))
+        mutate { it.putDeck(SyncDeck(uid, name, t, format, null, null, t)) }
+        return uid
+    }
+
+    suspend fun createDeckNamed(name: String, format: String, commanders: List<String>): String {
+        val cards = commanders.take(2).mapNotNull { lookupByName(it) }
+        val uid = createDeck(name, format)
+        cards.forEach {
+            addToDeck(uid, it)
+            setCommander(uid, it.oracleId, true)
         }
         return uid
+    }
+
+    fun duplicateDeck(uid: String): String? {
+        val d = lib.value.decks[uid] ?: return null
+        val t = now()
+        val copy = UUID.randomUUID().toString()
+        mutate { l ->
+            l.deckCards.values.filter { it.deckUid == uid }.fold(
+                l.putDeck(d.copy(uid = copy, name = "${d.name} (copy)", createdAt = t, updatedAt = t))
+            ) { acc, dc -> acc.putDeckCard(dc.copy(deckUid = copy, updatedAt = t)) }
+        }
+        return copy
     }
 
     private fun updateDeck(uid: String, change: (SyncDeck) -> SyncDeck) {
@@ -288,8 +332,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     fun renameDeck(uid: String, name: String) = updateDeck(uid) { it.copy(name = name) }
 
-    fun setCommanderFormat(uid: String, commander: Boolean) =
-        updateDeck(uid) { it.copy(format = if (commander) FORMAT_COMMANDER else FORMAT_NORMAL) }
+    fun setFormat(uid: String, format: String) = updateDeck(uid) { it.copy(format = format) }
 
     fun setCommander(uid: String, oracleId: String, on: Boolean) = updateDeck(uid) { d ->
         if (on) {
@@ -314,28 +357,28 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         mutate { it.dropDeck(uid, t) }
     }
 
-    fun addToDeck(uid: String, card: CardEntity, n: Int = 1): Int {
-        val current = lib.value.deckCards[deckCardKey(uid, card.oracleId)]
+    fun addToDeck(uid: String, card: CardEntity, n: Int = 1, board: String = BOARD_MAIN): Int {
+        val current = lib.value.deckCards[deckCardKey(uid, card.oracleId, board)]
         val q = (current?.quantity ?: 0) + n
-        setDeckQuantity(uid, card.oracleId, current?.cardId ?: card.id, q, card)
+        setDeckQuantity(uid, card.oracleId, current?.cardId ?: card.id, q, card, board)
         return maxOf(q, 0)
     }
 
-    fun setDeckQuantity(uid: String, oracleId: String, cardId: String, q: Int, card: CardEntity? = null) {
+    fun setDeckQuantity(uid: String, oracleId: String, cardId: String, q: Int, card: CardEntity? = null, board: String = BOARD_MAIN) {
         val t = now()
-        val key = deckCardKey(uid, oracleId)
+        val key = deckCardKey(uid, oracleId, board)
         mutate { l0 ->
             val l = if (card != null) l0.putCard(card) else l0
             if (q <= 0) {
                 val dropped = if (key in l.deckCards) l.dropDeckCard(key, t) else l
                 val deck = dropped.decks[uid]
-                if (deck != null && (deck.commander1 == oracleId || deck.commander2 == oracleId)) {
+                if (board == BOARD_MAIN && deck != null && (deck.commander1 == oracleId || deck.commander2 == oracleId)) {
                     dropped.putDeck(dropCommander(deck, oracleId).copy(updatedAt = t))
                 } else {
                     dropped
                 }
             } else {
-                l.putDeckCard(SyncDeckCard(uid, oracleId, cardId, q, t))
+                l.putDeckCard(SyncDeckCard(uid, oracleId, cardId, q, t, board))
             }
         }
     }
@@ -369,17 +412,17 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     fun importDeck(plan: ImportPlan, own: Boolean): String {
         mutate { it.putCards(plan.lines.map { l -> l.card }.distinctBy { c -> c.id }) }
-        val uid = createDeck(plan.name.ifBlank { "Imported deck" }, plan.commanderDeck)
-        plan.lines.groupBy { it.card.oracleId }.forEach { (_, group) ->
-            addToDeck(uid, group.first().card, group.sumOf { it.quantity })
+        val uid = createDeck(plan.name.ifBlank { "Imported deck" }, plan.format)
+        plan.lines.groupBy { it.card.oracleId to it.board }.forEach { (key, group) ->
+            addToDeck(uid, group.first().card, group.sumOf { it.quantity }, key.second)
         }
         if (plan.commanderDeck) plan.commanders.forEach { setCommander(uid, it, true) }
-        if (own) plan.lines.forEach { add(it.card.id, it.quantity, chosen = it.exact, foil = it.foil) }
+        if (own) plan.lines.filter { it.board != BOARD_MAYBE }.forEach { add(it.card.id, it.quantity, chosen = it.exact, foil = it.foil) }
         return uid
     }
 
-    fun createDeckWith(name: String, commander: Boolean, ids: Collection<String>, commanders: List<String>): String {
-        val uid = createDeck(name, commander)
+    fun createDeckWith(name: String, format: String, ids: Collection<String>, commanders: List<String>): String {
+        val uid = createDeck(name, format)
         addCardsToDeck(uid, ids)
         commanders.take(2).forEach { setCommander(uid, it, true) }
         return uid

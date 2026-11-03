@@ -22,7 +22,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,9 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mikerspp.mtglibrary.data.BOARD_MAIN
+import com.mikerspp.mtglibrary.data.DeckFormat
 import com.mikerspp.mtglibrary.data.DeckImportService
+import com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
+import com.mikerspp.mtglibrary.data.FORMAT_NORMAL
 import com.mikerspp.mtglibrary.data.ImportPlan
 import com.mikerspp.mtglibrary.data.PreconInfo
+import com.mikerspp.mtglibrary.data.boardLabel
 import com.mikerspp.mtglibrary.data.parseDecklist
 import kotlinx.coroutines.launch
 
@@ -87,7 +91,7 @@ fun ImportDeckPanel(
                 PreconPicker(service, Modifier.weight(1f)) { p ->
                     run("Loading ${p.name}…") {
                         val parsed = service.preconLines(p)
-                        plan = service.resolve(parsed, p.name, p.isCommander)
+                        plan = service.resolve(parsed, p.name, if (p.isCommander) FORMAT_COMMANDER else FORMAT_NORMAL)
                     }
                 }
             } else {
@@ -217,10 +221,7 @@ private fun Review(
             label = { Text("Deck name") },
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Commander deck", Modifier.weight(1f))
-            Switch(checked = plan.commanderDeck, onCheckedChange = { onChange(plan.copy(commanderDeck = it)) })
-        }
+        FormatPicker(DeckFormat.of(plan.format), { onChange(plan.copy(format = it.id)) }, Modifier.fillMaxWidth())
         val commanderNames = plan.lines.filter { it.commander }.map { it.card.name }.distinct()
         if (plan.commanderDeck && commanderNames.isNotEmpty()) {
             Text("Commander: ${commanderNames.take(2).joinToString(" + ")}", style = MaterialTheme.typography.titleSmall)
@@ -241,7 +242,8 @@ private fun Review(
                     supportingContent = {
                         Text(
                             "${l.card.setCode.uppercase()} #${l.card.collectorNumber}" +
-                                (if (l.foil) " · ✦ foil" else "") + (if (l.commander) " · commander" else ""),
+                                (if (l.foil) " · ✦ foil" else "") + (if (l.commander) " · commander" else "") +
+                                (if (l.board != BOARD_MAIN) " · ${boardLabel(l.board).lowercase()}" else ""),
                         )
                     },
                 )

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,21 +50,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import coil3.compose.AsyncImage
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.BOARD_MAIN
+import com.mikerspp.mtglibrary.data.BOARD_MAYBE
+import com.mikerspp.mtglibrary.data.BOARD_SIDE
+import com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
+import com.mikerspp.mtglibrary.data.boardLabel
 import com.mikerspp.mtglibrary.data.deckCardKey
+import com.mikerspp.mtglibrary.ui.FlipCardImage
 import com.mikerspp.mtglibrary.desktop.DesktopRepository
-import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.euro
-import com.mikerspp.mtglibrary.ui.largeImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -114,15 +114,16 @@ fun CardDetail(
         val foils = entry?.foilQuantity ?: 0
         val ownedAll = repo.ownedCopies(card.oracleId)
 
-        AsyncImage(
-            model = largeImage(card.imageNormal),
-            contentDescription = card.name,
-            filterQuality = FilterQuality.High,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(CARD_RATIO)
-                .clip(RoundedCornerShape(14.dp)),
-        )
+        LaunchedEffect(card.id) {
+            if (card.backImage == null && card.name.contains(" // ")) {
+                try {
+                    repo.refreshCards(listOf(card.id))
+                } catch (e: Exception) {
+                    Unit
+                }
+            }
+        }
+        FlipCardImage(card, hiRes = true, modifier = Modifier.fillMaxWidth())
         Text(card.name, style = MaterialTheme.typography.titleLarge)
         Text(card.typeLine, style = MaterialTheme.typography.bodyLarge)
         if (card.manaCost.isNotEmpty()) Text(card.manaCost, style = MaterialTheme.typography.bodyMedium)
@@ -135,16 +136,21 @@ fun CardDetail(
 
         if (deckUid != null) {
             val deck = lib.decks[deckUid]
-            val deckCard = lib.deckCards[deckCardKey(deckUid, card.oracleId)]
             if (deck != null) {
-                val inDeck = deckCard?.quantity ?: 0
+                val inDeck = lib.deckCards[deckCardKey(deckUid, card.oracleId)]?.quantity ?: 0
                 HorizontalDivider()
                 Text(deck.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Stepper("In deck", inDeck,
-                    onMinus = { repo.setDeckQuantity(deckUid, card.oracleId, deckCard?.cardId ?: card.id, inDeck - 1) },
-                    onPlus = { repo.addToDeck(deckUid, card) },
-                )
-                if (deck.format == com.mikerspp.mtglibrary.data.FORMAT_COMMANDER) {
+                listOf(BOARD_MAIN, BOARD_SIDE, BOARD_MAYBE).forEach { board ->
+                    val dc = lib.deckCards[deckCardKey(deckUid, card.oracleId, board)]
+                    val n = dc?.quantity ?: 0
+                    if (board != BOARD_SIDE || deck.format != FORMAT_COMMANDER || n > 0) {
+                        Stepper(if (board == BOARD_MAIN) "In deck" else boardLabel(board), n,
+                            onMinus = { repo.setDeckQuantity(deckUid, card.oracleId, dc?.cardId ?: card.id, n - 1, board = board) },
+                            onPlus = { repo.addToDeck(deckUid, card, 1, board) },
+                        )
+                    }
+                }
+                if (deck.format == FORMAT_COMMANDER) {
                     val isCommander = card.oracleId == deck.commander1 || card.oracleId == deck.commander2
                     OutlinedButton(
                         onClick = { repo.setCommander(deckUid, card.oracleId, !isCommander) },
@@ -222,7 +228,9 @@ fun CardDetail(
             ) { Text("Remove from library") }
         }
         val uses = lib.deckCards.values.filter { it.oracleId == card.oracleId }.mapNotNull { dc ->
-            lib.decks[dc.deckUid]?.let { it.name to dc.quantity }
+            lib.decks[dc.deckUid]?.let {
+                (if (dc.board == BOARD_MAIN) it.name else "${it.name} (${boardLabel(dc.board).lowercase()})") to dc.quantity
+            }
         }
         if (uses.isNotEmpty()) {
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))

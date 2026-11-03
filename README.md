@@ -10,8 +10,15 @@ Android app to scan Magic: The Gathering cards and keep them in a searchable lib
 - Pick the exact printing later.
 - Views: list, gallery, binder pages, shelves. Rows tinted by card colors.
 - Swipe left/right on a card page to move through the list.
-- Decks built from owned cards. Shows what you're missing.
-- Import decks: official precons (MTGJSON catalog, exact printings, commander set) or a pasted list (Moxfield/Archidekt/Arena). Choose to add the cards to the library or not.
+- Decks with main, sideboard and maybeboard. Shows what you're missing and what's shared: a card you own fewer copies of than your decks need is flagged "shared".
+- Missing cards list with cost to finish. Copy it, or add it all to your wants.
+- Deck stats: mana curve, types, mana symbols, lands, value.
+- Formats: Casual, Standard, Pioneer, Modern, Legacy, Vintage, Pauper, Commander. Flags banned and not-legal cards, copy limits and deck size.
+- Add cards with search and filters (color, type, mana value, commander colors, legal only), from your library or all cards.
+- Pick the commander when you create the deck. Duplicate decks.
+- Export a deck as text (Moxfield/Archidekt/Arena format). Share on the phone, copy on the PC.
+- Flip two-faced cards on the card page to see the back.
+- Import decks: official precons (MTGJSON catalog, exact printings, commander set) or a pasted list (Moxfield/Archidekt/Arena), sideboard and maybeboard included. Choose to add the cards to the library or not.
 - Multi-select: long-press (phone) or Ctrl/Shift-click (PC), then New deck, Add to deck, Mark foil or Remove.
 - Commander decks: commander color tint, off-color flags, 100-card count, singleton check, partner.
 - Foil tracked per copy (normal and foil counts, foil prices). Foil toggle when scanning.

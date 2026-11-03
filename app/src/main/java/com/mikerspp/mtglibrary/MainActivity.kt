@@ -222,6 +222,10 @@ private fun AppNav() {
                     onBack = { nav.popBackStack() },
                     onCard = { nav.navigate("card/$it?deck=${e.arguments?.getLong("id") ?: 0L}") },
                     onScan = { nav.navigate("scan/${e.arguments?.getLong("id") ?: 0L}") },
+                    onDeck = { id ->
+                        nav.popBackStack()
+                        nav.navigate("deck/$id")
+                    },
                 )
             }
         }

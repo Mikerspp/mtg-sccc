@@ -118,8 +118,8 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         }
     }
 
-    fun makeDeck(name: String, commander: Boolean, ids: Set<String>, commanders: List<String>, onDone: (Long) -> Unit) {
-        viewModelScope.launch { onDone(repo.createDeckWith(name, commander, ids, commanders)) }
+    fun makeDeck(name: String, format: String, ids: Set<String>, commanders: List<String>, onDone: (Long) -> Unit) {
+        viewModelScope.launch { onDone(repo.createDeckWith(name, format, ids, commanders)) }
     }
 
     fun refreshPrices() = runBusy("Updating prices…") {

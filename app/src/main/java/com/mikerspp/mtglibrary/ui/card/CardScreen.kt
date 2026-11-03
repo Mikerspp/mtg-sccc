@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,21 +51,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.BOARD_MAIN
+import com.mikerspp.mtglibrary.data.BOARD_MAYBE
+import com.mikerspp.mtglibrary.data.BOARD_SIDE
 import com.mikerspp.mtglibrary.data.DeckCardEntity
+import com.mikerspp.mtglibrary.data.FORMAT_NORMAL
+import com.mikerspp.mtglibrary.data.boardLabel
+import com.mikerspp.mtglibrary.ui.FlipCardImage
 import com.mikerspp.mtglibrary.data.DeckUse
 import com.mikerspp.mtglibrary.data.isCommander
 import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.Browse
-import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.euro
@@ -133,9 +134,9 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
     val deck by remember(deckId) {
         if (deckId == null) flowOf(null) else repo.deckFlow(deckId)
     }.collectAsStateWithLifecycle(null)
-    val deckCard by remember(deckId, oracle) {
-        if (deckId == null || oracle == null) flowOf<DeckCardEntity?>(null) else repo.deckCardFlow(deckId, oracle)
-    }.collectAsStateWithLifecycle(null)
+    val deckCards by remember(deckId, oracle) {
+        if (deckId == null || oracle == null) flowOf(emptyList<DeckCardEntity>()) else repo.deckCardsFlow(deckId, oracle)
+    }.collectAsStateWithLifecycle(emptyList())
     val tradeStore = LocalContext.current.tradeStore
     val binder by remember(id) { tradeStore.binderFlow(id) }.collectAsStateWithLifecycle(null)
     val wanted by remember(oracle) {
@@ -162,14 +163,21 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AsyncImage(
-            model = c.imageNormal,
-            contentDescription = c.name,
+        LaunchedEffect(c.id) {
+            if (c.backImage == null && c.name.contains(" // ")) {
+                try {
+                    repo.refreshCards(listOf(c.id))
+                } catch (e: Exception) {
+                    Unit
+                }
+            }
+        }
+        FlipCardImage(
+            card = c,
+            hiRes = false,
             modifier = Modifier
                 .fillMaxWidth(0.8f)
-                .align(Alignment.CenterHorizontally)
-                .aspectRatio(CARD_RATIO)
-                .clip(RoundedCornerShape(12.dp)),
+                .align(Alignment.CenterHorizontally),
         )
         Text(c.typeLine, style = MaterialTheme.typography.bodyLarge)
         if (c.manaCost.isNotEmpty()) Text(c.manaCost, style = MaterialTheme.typography.bodyMedium)
@@ -182,15 +190,22 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
 
         val d = deck
         if (d != null) {
-            val inDeck = deckCard?.quantity ?: 0
+            fun inBoard(board: String) = deckCards.firstOrNull { it.board == board }
+            val inDeck = inBoard(BOARD_MAIN)?.quantity ?: 0
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text(d.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Stepper(
-                label = "In deck",
-                value = inDeck,
-                onMinus = { scope.launch { repo.setDeckQuantity(d.id, c.oracleId, deckCard?.cardId ?: c.id, inDeck - 1) } },
-                onPlus = { scope.launch { repo.addToDeck(d.id, c) } },
-            )
+            listOf(BOARD_MAIN, BOARD_SIDE, BOARD_MAYBE).forEach { board ->
+                val dc = inBoard(board)
+                val n = dc?.quantity ?: 0
+                if (board != BOARD_SIDE || !d.isCommander || n > 0) {
+                    Stepper(
+                        label = if (board == BOARD_MAIN) "In deck" else boardLabel(board),
+                        value = n,
+                        onMinus = { scope.launch { repo.setDeckQuantity(d.id, c.oracleId, dc?.cardId ?: c.id, n - 1, board) } },
+                        onPlus = { scope.launch { repo.addToDeck(d.id, c, 1, board) } },
+                    )
+                }
+            }
             if (d.isCommander) {
                 val isCommander = c.oracleId == d.commander1 || c.oracleId == d.commander2
                 OutlinedButton(
@@ -275,7 +290,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             uses.forEach { u ->
                 Text(
-                    "${u.quantity}× ${u.name}",
+                    "${u.quantity}× ${u.name}" + if (u.board != BOARD_MAIN) " (${boardLabel(u.board).lowercase()})" else "",
                     Modifier
                         .fillMaxWidth()
                         .clickable { onDeck(u.id) }
@@ -423,7 +438,7 @@ private fun AddToDeckDialog(card: CardEntity, onDismiss: () -> Unit) {
                 onClick = {
                     scope.launch {
                         val name = newName.trim()
-                        val deckId = repo.createDeck(name)
+                        val deckId = repo.createDeck(name, FORMAT_NORMAL)
                         repo.addToDeck(deckId, card)
                         done(name)
                     }

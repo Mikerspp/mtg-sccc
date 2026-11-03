@@ -334,8 +334,8 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
         LaunchedEffect(chosen) {
             candidates = context.repo.cardsFor(chosen).filter { canBeCommander(it) }.distinctBy { it.oracleId }
         }
-        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, commander, commanders ->
-            vm.makeDeck(name, commander, chosen, commanders) { id ->
+        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, format, commanders ->
+            vm.makeDeck(name, format, chosen, commanders) { id ->
                 makeDeck = false
                 selection = emptySet()
                 onDeck(id)
