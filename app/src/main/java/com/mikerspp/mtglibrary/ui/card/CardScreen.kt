@@ -73,6 +73,9 @@ import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.data.price
 import com.mikerspp.mtglibrary.ui.PriceLines
+import com.mikerspp.mtglibrary.ui.PriceHistory
+import com.mikerspp.mtglibrary.ui.cardChartSeries
+import com.mikerspp.mtglibrary.data.Prices
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -144,6 +147,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         if (oracle == null) flowOf(false) else tradeStore.wanted(oracle)
     }.collectAsStateWithLifecycle(false)
     val lockedMap by remember { tradeStore.locked }.collectAsStateWithLifecycle(emptyMap())
+    val history by remember(id) { repo.cardPrices(id) }.collectAsStateWithLifecycle(emptyList())
     var showPrints by remember { mutableStateOf(false) }
     var showAddDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -273,6 +277,8 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text("Remove from library") }
         }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        PriceHistory("Price history", cardChartSeries(history, Prices.main), Prices.main)
         if (uses.isNotEmpty()) {
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             uses.forEach { u ->

@@ -35,6 +35,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import com.mikerspp.mtglibrary.data.ROLE_RECHECK_MS
+import com.mikerspp.mtglibrary.data.DayValue
+import com.mikerspp.mtglibrary.data.Money
+import com.mikerspp.mtglibrary.data.PricePoint
+import com.mikerspp.mtglibrary.data.libraryHistory
+import com.mikerspp.mtglibrary.data.pricePoint
+import com.mikerspp.mtglibrary.data.today
 import com.mikerspp.mtglibrary.data.fetchRoleTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,6 +86,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private var saveJob: Job? = null
 
     val lib = MutableStateFlow(load())
+    val prices = PriceStore(dir)
 
     private val rolesFile = File(dir, "roles.json")
     private val roleChecked = HashMap<String, Long>()
@@ -126,6 +133,21 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     init {
         scope.launch {
             lib.map { it.entries.keys }.distinctUntilChanged().debounce(4_000).collectLatest { tagRoles() }
+        }
+        scope.launch {
+            delay(15_000)
+            while (true) {
+                if (prices.lastDay() != today()) {
+                    try {
+                        refreshPrices { _, _ -> }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Unit
+                    }
+                }
+                delay(60 * 60 * 1000L)
+            }
         }
     }
 
@@ -334,15 +356,24 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     suspend fun prints(oracleId: String): List<CardEntity> = withContext(Dispatchers.IO) { api.prints(oracleId) }
 
-    suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
+    private val priceLock = Mutex()
+
+    suspend fun refreshPrices(progress: (Int, Int) -> Unit) = priceLock.withLock {
         val l = lib.value
-        val ids = (l.entries.keys + l.deckCards.values.map { it.cardId }).distinct()
+        val ids = (l.entries.keys + l.deckCards.values.map { it.cardId } + l.wants.values.map { it.cardId }).distinct()
+        val day = today()
         ids.chunked(75).forEachIndexed { i, chunk ->
             val cards = withContext(Dispatchers.IO) { api.collection(chunk.map { JSONObject().put("id", it) }) }
-            mutate { it.putCards(cards) }
+            val t = now()
+            val days = withContext(Dispatchers.IO) { prices.merge(cards.map { it.pricePoint(day, t) }) }
+            mutate { it.putCards(cards).touchPrices(days) }
             progress(minOf((i + 1) * 75, ids.size), ids.size)
         }
     }
+
+    fun cardPrices(cardId: String): Flow<List<PricePoint>> = prices.version.map { prices.card(cardId) }.flowOn(Dispatchers.Default)
+
+    fun libraryValueHistory(money: Money): List<DayValue> = libraryHistory(owned.value, prices.days(), prices::history, money)
 
     fun createDeck(name: String, commander: Boolean): String {
         val t = now()
@@ -515,10 +546,16 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     }
 
     fun mergeIncoming(remote: SyncState, since: Long?): Pair<SyncState, Long> {
-        lib.update { it.mergeDelta(remote) }
+        val days = prices.merge(remote.prices)
+        lib.update { it.mergeDelta(remote).touchPrices(days) }
         scheduleSave()
         val l = lib.value
-        return (if (since == null) l.toState() else l.deltaSince(since)) to l.maxSeq
+        val reply = if (since == null) {
+            l.toState().copy(prices = prices.all())
+        } else {
+            l.deltaSince(since).copy(prices = prices.onDays(l.priceDaysSince(since)))
+        }
+        return reply to l.maxSeq
     }
 
     val currentSeq: Long get() = lib.value.maxSeq

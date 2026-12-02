@@ -3,6 +3,7 @@
 package com.mikerspp.mtglibrary
 
 import android.widget.Toast
+import com.mikerspp.mtglibrary.ui.value.ValueScreen
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -115,6 +116,11 @@ private fun AppNav() {
         }
     }
     LaunchedEffect(Unit) {
+        context.appScope.launch {
+            runCatching { if (context.repo.pricesDueToday()) context.repo.refreshPrices { _, _ -> } }
+        }
+    }
+    LaunchedEffect(Unit) {
         context.repo.changes.onStart { emit(Unit) }.debounce(4_000).collectLatest { context.repo.tagRoles() }
     }
     LaunchedEffect(Unit) {
@@ -173,7 +179,11 @@ private fun AppNav() {
                     onCard = { nav.navigate("card/$it") },
                     onSync = { nav.navigate("sync") },
                     onDeck = { nav.navigate("deck/$it") },
+                    onValue = { nav.navigate("value") },
                 )
+            }
+            composable("value") {
+                ValueScreen(onBack = { nav.popBackStack() })
             }
             composable("sync") {
                 SyncScreen(onBack = { nav.popBackStack() })

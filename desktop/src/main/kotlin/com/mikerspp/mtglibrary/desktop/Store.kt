@@ -46,6 +46,7 @@ fun stoneKey(kind: String, key: String) = "$kind|$key"
 
 private const val CARD = "card"
 private const val TRADE = "trade"
+private const val PRICE = "price"
 
 data class Lib(
     val cards: Map<String, CardEntity> = emptyMap(),
@@ -150,6 +151,11 @@ data class Lib(
             tombstones = tombstones + (key to Tombstone(Kinds.WANT, oracleId, at)),
         ).bump(key)
     }
+
+    fun touchPrices(days: Collection<String>): Lib = bump(days.map { stoneKey(PRICE, it) })
+
+    fun priceDaysSince(since: Long): List<String> =
+        seq.filter { it.key.startsWith("$PRICE|") && it.value > since }.map { it.key.substringAfter("|") }
 
     fun putTrade(t: SyncTrade): Lib = copy(trades = trades + (t.id to t)).bump(stoneKey(TRADE, t.id))
 

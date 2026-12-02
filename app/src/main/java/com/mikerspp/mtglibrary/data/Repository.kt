@@ -208,11 +208,41 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         )
     }
 
-    suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
-        val ids = (dao.ownedIds() + dao.deckCardIds()).distinct()
+    private val priceLock = Mutex()
+
+    suspend fun refreshPrices(progress: (Int, Int) -> Unit) = priceLock.withLock {
+        val ids = (dao.ownedIds() + dao.deckCardIds() + tdao.wantCardIds()).distinct()
+        val day = today()
         ids.chunked(75).forEachIndexed { i, chunk ->
-            dao.upsertCards(api.collection(chunk.map { JSONObject().put("id", it) }))
+            val cards = api.collection(chunk.map { JSONObject().put("id", it) })
+            val t = now()
+            db.withTransaction {
+                dao.upsertCards(cards)
+                dao.upsertPrices(cards.map { it.pricePoint(day, t).toEntity(localAt = t) })
+            }
             progress(minOf((i + 1) * 75, ids.size), ids.size)
+        }
+        touched()
+    }
+
+    suspend fun pricesDueToday(): Boolean = dao.lastPriceDay() != today()
+
+    fun cardPrices(cardId: String): Flow<List<PricePoint>> = dao.cardPrices(cardId).map { l -> l.map { it.toPoint() } }
+
+    suspend fun libraryValueHistory(money: Money): List<DayValue> {
+        val usd = money == Money.USD
+        val untrackedIds = dao.untrackedIds().toSet()
+        val untracked = dao.ownedList().filter { it.card.id in untrackedIds }.sumOf { it.valueIn(money) }
+        return valueSeries(dao.dayTotals(usd), dao.firstTotals(usd), untracked)
+    }
+
+    private suspend fun mergePrices(points: List<PricePoint>) {
+        points.groupBy { it.day }.forEach { (day, list) ->
+            list.chunked(500).forEach { chunk ->
+                val local = dao.pricesOn(day, chunk.map { it.cardId }).associateBy { it.cardId }
+                val newer = chunk.filter { p -> local[p.cardId]?.let { p.at > it.at } ?: true }
+                if (newer.isNotEmpty()) dao.upsertPrices(newer.map { it.toEntity(localAt = 0) })
+            }
         }
     }
 
@@ -486,6 +516,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 trades.flatMap { t -> t.lines.map { it.cardId } }
             ).distinct()
         return SyncState(
+            prices = dao.pricesSince(since).map { it.toPoint() },
             binder = binder,
             wants = wants,
             trades = trades,
@@ -505,6 +536,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     suspend fun applyDelta(remote: SyncState): Int = db.withTransaction {
         var changed = 0
+        if (remote.prices.isNotEmpty()) mergePrices(remote.prices)
         if (remote.cards.isNotEmpty()) {
             val local = remote.cards.map { it.id }.chunked(500).flatMap { dao.cardsByIds(it) }.associateBy { it.id }
             val newer = remote.cards.filter { c -> local[c.id]?.let { c.updatedAt > it.updatedAt } ?: true }

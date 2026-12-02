@@ -67,6 +67,9 @@ import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.data.price
 import com.mikerspp.mtglibrary.ui.PriceLines
+import com.mikerspp.mtglibrary.ui.PriceHistory
+import com.mikerspp.mtglibrary.ui.cardChartSeries
+import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.ui.largeImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -83,6 +86,7 @@ fun CardDetail(
     val lib by repo.lib.collectAsState()
     val decks by repo.decks.collectAsState()
     val locked by repo.locked.collectAsState()
+    val history by remember(cardId) { repo.cardPrices(cardId) }.collectAsState(emptyList())
     val card = lib.cards[cardId]
     var showPrints by remember { mutableStateOf(false) }
     var deckMenu by remember { mutableStateOf(false) }
@@ -226,6 +230,8 @@ fun CardDetail(
         val uses = lib.deckCards.values.filter { it.oracleId == card.oracleId }.mapNotNull { dc ->
             lib.decks[dc.deckUid]?.let { it.name to dc.quantity }
         }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        PriceHistory("Price history", cardChartSeries(history, Prices.main), Prices.main)
         if (uses.isNotEmpty()) {
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             uses.sortedBy { it.first.lowercase() }.forEach { (name, q) -> Text("$q× $name") }

@@ -112,6 +112,9 @@ interface TradeDao {
     @Query("SELECT oracleId FROM wants")
     fun wantIds(): Flow<List<String>>
 
+    @Query("SELECT cardId FROM wants")
+    suspend fun wantCardIds(): List<String>
+
     @Query("SELECT COUNT(*) FROM wants WHERE oracleId = :oracleId")
     fun wanted(oracleId: String): Flow<Int>
 

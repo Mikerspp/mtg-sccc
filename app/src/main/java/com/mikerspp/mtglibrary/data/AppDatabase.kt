@@ -2,6 +2,7 @@ package com.mikerspp.mtglibrary.data
 
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
@@ -17,9 +18,9 @@ import com.mikerspp.mtglibrary.trade.WantEntity
     entities = [
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
-        CardRoleEntity::class,
+        CardRoleEntity::class, PricePointEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +34,33 @@ data class CardRoleEntity(
     val roles: Int,
     val checkedAt: Long,
 )
+
+@Entity(tableName = "price_points", primaryKeys = ["cardId", "day"], indices = [Index("localAt"), Index("day")])
+data class PricePointEntity(
+    val cardId: String,
+    val day: String,
+    val eur: Double?,
+    val eurFoil: Double?,
+    val usd: Double?,
+    val usdFoil: Double?,
+    val at: Long,
+    val localAt: Long,
+) {
+    fun toPoint() = PricePoint(cardId, day, eur, eurFoil, usd, usdFoil, at)
+}
+
+fun PricePoint.toEntity(localAt: Long) = PricePointEntity(cardId, day, eur, eurFoil, usd, usdFoil, at, localAt)
+
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `price_points` (`cardId` TEXT NOT NULL, `day` TEXT NOT NULL, `eur` REAL, `eurFoil` REAL, " +
+                "`usd` REAL, `usdFoil` REAL, `at` INTEGER NOT NULL, `localAt` INTEGER NOT NULL, PRIMARY KEY(`cardId`, `day`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_price_points_localAt` ON `price_points` (`localAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_price_points_day` ON `price_points` (`day`)")
+    }
+}
 
 val MIGRATION_7_8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
