@@ -35,6 +35,14 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     val wishlistHits = MutableSharedFlow<String>(extraBufferCapacity = 256)
 
+    suspend fun isWished(oracleId: String) = tdao.want(oracleId) != null
+
+    suspend fun restoreWish(card: CardEntity) {
+        tdao.putWant(WantEntity(card.oracleId, card.id, now(), now()))
+        dao.clearTombstone(Kinds.WANT, card.oracleId)
+        touched()
+    }
+
     private suspend fun fulfilWish(cardId: String) {
         val card = dao.card(cardId) ?: return
         if (tdao.want(card.oracleId) == null) return
