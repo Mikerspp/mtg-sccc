@@ -50,6 +50,18 @@ interface MtgDao {
     @Query("SELECT cardId FROM entries")
     suspend fun ownedIds(): List<String>
 
+    @Query("SELECT DISTINCT cards.oracleId FROM entries JOIN cards ON cards.id = entries.cardId")
+    suspend fun ownedOracleIds(): List<String>
+
+    @Query("SELECT * FROM card_roles")
+    fun roles(): Flow<List<CardRoleEntity>>
+
+    @Query("SELECT oracleId FROM card_roles WHERE checkedAt > :since")
+    suspend fun rolesCheckedSince(since: Long): List<String>
+
+    @Upsert
+    suspend fun upsertRoles(list: List<CardRoleEntity>)
+
     @Query("SELECT * FROM entries WHERE cardId = :id")
     suspend fun entry(id: String): EntryEntity?
 

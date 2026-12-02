@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mikerspp.mtglibrary.data.CARD_TYPES
 import com.mikerspp.mtglibrary.data.Filters
+import com.mikerspp.mtglibrary.data.Role
 
 private val COLOR_CHIPS = listOf('W' to "White", 'U' to "Blue", 'B' to "Black", 'R' to "Red", 'G' to "Green", 'C' to "Colorless")
 
@@ -35,6 +36,8 @@ fun FilterFields(
     f: Filters,
     sets: List<Pair<String, String>>,
     subtypes: List<Pair<String, Int>>,
+    roleCounts: Map<Role, Int>,
+    roleStatus: String?,
     onChange: (Filters) -> Unit,
 ) {
     val gap = Arrangement.spacedBy(6.dp)
@@ -71,6 +74,17 @@ fun FilterFields(
             }
         }
     }
+    FilterLabel("Role")
+    FlowRow(horizontalArrangement = gap) {
+        Role.entries.forEach { r ->
+            FilterChip(
+                selected = r in f.roles,
+                onClick = { onChange(f.copy(roles = f.roles.toggle(r))) },
+                label = { Text("${r.label} ${roleCounts[r] ?: 0}") },
+            )
+        }
+    }
+    Hint(roleStatus ?: "Roles come from Scryfall tags.")
     FilterLabel("Mana value")
     FlowRow(horizontalArrangement = gap) {
         (0..7).forEach { n ->

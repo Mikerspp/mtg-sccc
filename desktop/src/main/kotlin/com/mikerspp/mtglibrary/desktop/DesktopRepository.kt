@@ -1,3 +1,5 @@
+@file:OptIn(FlowPreview::class)
+
 package com.mikerspp.mtglibrary.desktop
 
 import com.mikerspp.mtglibrary.data.CardEntity
@@ -23,7 +25,17 @@ import com.mikerspp.mtglibrary.data.SyncState
 import com.mikerspp.mtglibrary.data.deckCardKey
 import com.mikerspp.mtglibrary.data.mergeStates
 import com.mikerspp.mtglibrary.data.parseImport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import com.mikerspp.mtglibrary.data.ROLE_RECHECK_MS
+import com.mikerspp.mtglibrary.data.fetchRoleTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -68,6 +80,54 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private var saveJob: Job? = null
 
     val lib = MutableStateFlow(load())
+
+    private val rolesFile = File(dir, "roles.json")
+    private val roleChecked = HashMap<String, Long>()
+    val roles = MutableStateFlow(loadRoles())
+    val roleStatus = MutableStateFlow<String?>(null)
+    private val roleLock = Mutex()
+
+    private fun loadRoles(): Map<String, Int> = runCatching {
+        if (!rolesFile.exists()) return@runCatching emptyMap()
+        val o = JSONObject(rolesFile.readText(Charsets.UTF_8))
+        o.keySet().associateWith { k ->
+            val a = o.getJSONArray(k)
+            roleChecked[k] = a.optLong(1)
+            a.optInt(0)
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun saveRoles() {
+        val o = JSONObject()
+        roles.value.forEach { (k, v) -> o.put(k, JSONArray().put(v).put(roleChecked[k] ?: 0L)) }
+        writeAtomically(rolesFile, o.toString())
+    }
+
+    suspend fun tagRoles() = roleLock.withLock {
+        val cutoff = now() - ROLE_RECHECK_MS
+        val l = lib.value
+        val todo = l.entries.keys.mapNotNull { l.cards[it]?.oracleId }.distinct().filter { (roleChecked[it] ?: 0L) <= cutoff }
+        if (todo.isEmpty()) return@withLock
+        try {
+            fetchRoleTags(api, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
+                val t = now()
+                masks.keys.forEach { roleChecked[it] = t }
+                roles.update { it + masks }
+                withContext(Dispatchers.IO) { saveRoles() }
+            }
+            roleStatus.value = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            roleStatus.value = "Some cards have no roles yet. Needs internet."
+        }
+    }
+
+    init {
+        scope.launch {
+            lib.map { it.entries.keys }.distinctUntilChanged().debounce(4_000).collectLatest { tagRoles() }
+        }
+    }
 
     val owned: StateFlow<List<OwnedCard>> = lib
         .map { l ->

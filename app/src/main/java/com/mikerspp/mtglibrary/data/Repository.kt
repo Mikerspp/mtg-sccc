@@ -3,9 +3,14 @@ package com.mikerspp.mtglibrary.data
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
 import com.mikerspp.mtglibrary.trade.BinderEntity
@@ -70,6 +75,27 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     }
 
     val owned: Flow<List<OwnedCard>> = dao.owned()
+
+    val roles: Flow<Map<String, Int>> = dao.roles().map { list -> list.associate { it.oracleId to it.roles } }
+    val roleStatus = MutableStateFlow<String?>(null)
+    private val roleLock = Mutex()
+
+    suspend fun tagRoles() = roleLock.withLock {
+        val fresh = dao.rolesCheckedSince(now() - ROLE_RECHECK_MS).toSet()
+        val todo = dao.ownedOracleIds().filter { it !in fresh }
+        if (todo.isEmpty()) return@withLock
+        try {
+            fetchRoleTags(api, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
+                val t = now()
+                dao.upsertRoles(masks.map { CardRoleEntity(it.key, it.value, t) })
+            }
+            roleStatus.value = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            roleStatus.value = "Some cards have no roles yet. Needs internet."
+        }
+    }
 
     fun cardFlow(id: String) = dao.cardFlow(id)
     fun entryFlow(id: String) = dao.entryFlow(id)

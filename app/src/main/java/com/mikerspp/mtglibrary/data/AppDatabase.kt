@@ -1,6 +1,8 @@
 package com.mikerspp.mtglibrary.data
 
 import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.PrimaryKey
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -15,13 +17,30 @@ import com.mikerspp.mtglibrary.trade.WantEntity
     entities = [
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
+        CardRoleEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): MtgDao
     abstract fun tradeDao(): TradeDao
+}
+
+@Entity(tableName = "card_roles")
+data class CardRoleEntity(
+    @PrimaryKey val oracleId: String,
+    val roles: Int,
+    val checkedAt: Long,
+)
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `card_roles` (`oracleId` TEXT NOT NULL, `roles` INTEGER NOT NULL, " +
+                "`checkedAt` INTEGER NOT NULL, PRIMARY KEY(`oracleId`))"
+        )
+    }
 }
 
 val MIGRATION_6_7 = object : Migration(6, 7) {

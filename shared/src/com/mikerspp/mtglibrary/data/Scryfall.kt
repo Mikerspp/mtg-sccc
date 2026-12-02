@@ -96,6 +96,19 @@ class Scryfall {
         return out
     }
 
+    suspend fun taggedAmong(tag: String, oracleIds: List<String>): Set<String> {
+        if (oracleIds.isEmpty()) return emptySet()
+        val q = "otag:$tag (" + oracleIds.joinToString(" or ") { "oracleid:$it" } + ")"
+        val (code, text) = call("$base/cards/search?unique=cards&q=" + enc(q))
+        if (code == 404) return emptySet()
+        if (code != 200) throw IOException("Scryfall error $code")
+        val data = JSONObject(text).getJSONArray("data")
+        return (0 until data.length()).mapNotNull { i ->
+            val o = data.getJSONObject(i)
+            o.str("oracle_id") ?: o.optJSONArray("card_faces")?.optJSONObject(0)?.str("oracle_id")
+        }.toSet()
+    }
+
     suspend fun collection(identifiers: List<JSONObject>): List<CardEntity> {
         val body = JSONObject().put("identifiers", JSONArray(identifiers)).toString()
         val (code, text) = call("$base/cards/collection", body)

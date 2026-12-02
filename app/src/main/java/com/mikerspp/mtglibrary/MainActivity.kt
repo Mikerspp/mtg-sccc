@@ -1,8 +1,12 @@
-@file:OptIn(ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalLayoutApi::class, FlowPreview::class)
 
 package com.mikerspp.mtglibrary
 
 import android.widget.Toast
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.onStart
 import com.mikerspp.mtglibrary.data.collectBatches
 import com.mikerspp.mtglibrary.data.wishlistNotice
 
@@ -109,6 +113,9 @@ private fun AppNav() {
                 Unit
             }
         }
+    }
+    LaunchedEffect(Unit) {
+        context.repo.changes.onStart { emit(Unit) }.debounce(4_000).collectLatest { context.repo.tagRoles() }
     }
     LaunchedEffect(Unit) {
         collectBatches(context.repo.wishlistHits) { Toast.makeText(context, wishlistNotice(it), Toast.LENGTH_SHORT).show() }

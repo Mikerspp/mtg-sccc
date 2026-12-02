@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.ui.FilterFields
 import com.mikerspp.mtglibrary.data.Filters
+import com.mikerspp.mtglibrary.data.Role
 import com.mikerspp.mtglibrary.data.Sort
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.syncClient
@@ -336,7 +337,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
         }
     }
 
-    if (sheet) FilterSheet(filters, ui.sets, ui.subtypes, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
+    if (sheet) FilterSheet(filters, ui.sets, ui.subtypes, ui.roleCounts, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
     if (addDialog) AddByNameDialog(onDismiss = { addDialog = false })
     if (themeDialog) ThemeDialog(onDismiss = { themeDialog = false })
     if (currencyDialog) CurrencyDialog(onDismiss = { currencyDialog = false })
@@ -381,9 +382,11 @@ private fun FilterSheet(
     f: Filters,
     sets: List<Pair<String, String>>,
     subtypes: List<Pair<String, Int>>,
+    roleCounts: Map<Role, Int>,
     onChange: (Filters) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val roleStatus by LocalContext.current.repo.roleStatus.collectAsStateWithLifecycle()
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -391,7 +394,7 @@ private fun FilterSheet(
                 .padding(bottom = 32.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            FilterFields(f, sets, subtypes, onChange)
+            FilterFields(f, sets, subtypes, roleCounts, roleStatus, onChange)
         }
     }
 }

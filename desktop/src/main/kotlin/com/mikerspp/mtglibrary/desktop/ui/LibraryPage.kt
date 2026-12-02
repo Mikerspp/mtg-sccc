@@ -66,6 +66,8 @@ import com.mikerspp.mtglibrary.ui.CardRow
 import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.data.price
 import com.mikerspp.mtglibrary.data.Prices
+import com.mikerspp.mtglibrary.data.Role
+import com.mikerspp.mtglibrary.data.roleCounts
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.CardItem
 import com.mikerspp.mtglibrary.ui.views.ViewMenu
@@ -104,7 +106,10 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     var pickDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    val shown = remember(owned, filters, Prices.main) { applyFilters(owned, filters) }
+    val roles by repo.roles.collectAsState()
+    val roleStatus by repo.roleStatus.collectAsState()
+    val shown = remember(owned, filters, Prices.main, roles) { applyFilters(owned, filters, roles) }
+    val roleCounts = remember(owned, roles) { roleCounts(owned.map { it.card }, roles) }
     val selecting = selection.isNotEmpty()
     val items = remember(shown, selection, locked) {
         shown.map {
@@ -156,7 +161,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     }
 
     Row(Modifier.fillMaxHeight()) {
-        FilterPanel(filters, sets, subtypes, onChange = { filters = it })
+        FilterPanel(filters, sets, subtypes, roleCounts, roleStatus, onChange = { filters = it })
         VerticalDivider()
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (selecting) {
@@ -360,6 +365,8 @@ private fun FilterPanel(
     f: Filters,
     sets: List<Pair<String, String>>,
     subtypes: List<Pair<String, Int>>,
+    roleCounts: Map<Role, Int>,
+    roleStatus: String?,
     onChange: (Filters) -> Unit,
 ) {
     Column(
@@ -370,6 +377,6 @@ private fun FilterPanel(
             .padding(16.dp),
     ) {
         Text("Filters", style = MaterialTheme.typography.titleMedium)
-        FilterFields(f, sets, subtypes, onChange)
+        FilterFields(f, sets, subtypes, roleCounts, roleStatus, onChange)
     }
 }

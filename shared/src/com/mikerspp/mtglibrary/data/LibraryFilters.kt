@@ -15,6 +15,7 @@ data class Filters(
     val colors: Set<Char> = emptySet(),
     val types: Set<String> = emptySet(),
     val subtypes: Set<String> = emptySet(),
+    val roles: Set<Role> = emptySet(),
     val mana: Int? = null,
     val set: String? = null,
     val unconfirmed: Boolean = false,
@@ -24,7 +25,7 @@ data class Filters(
 ) {
     val activeCount: Int
         get() = listOf(
-            colors.isNotEmpty(), types.isNotEmpty(), subtypes.isNotEmpty(), legendary, mana != null, set != null, unconfirmed, foilOnly,
+            colors.isNotEmpty(), types.isNotEmpty(), subtypes.isNotEmpty(), roles.isNotEmpty(), legendary, mana != null, set != null, unconfirmed, foilOnly,
         ).count { it }
 
     fun cleared() = Filters(query = query, sort = sort)
@@ -35,7 +36,7 @@ data class Filters(
     }
 }
 
-fun applyFilters(all: List<OwnedCard>, f: Filters): List<OwnedCard> {
+fun applyFilters(all: List<OwnedCard>, f: Filters, roles: Map<String, Int> = emptyMap()): List<OwnedCard> {
     val q = f.query.trim()
     val mana = f.mana
     val list = all.filter { o ->
@@ -44,6 +45,7 @@ fun applyFilters(all: List<OwnedCard>, f: Filters): List<OwnedCard> {
             matchesColors(c.colors, f.colors) &&
             (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
             matchesSubtypes(c.typeLine, f.subtypes) &&
+            matchesRoles(roles[c.oracleId], f.roles) &&
             (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
             (f.set == null || c.setCode == f.set) &&
             (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&

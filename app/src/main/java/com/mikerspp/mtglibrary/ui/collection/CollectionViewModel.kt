@@ -11,6 +11,8 @@ import com.mikerspp.mtglibrary.data.EntryEntity
 import com.mikerspp.mtglibrary.data.Filters
 import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.Prices
+import com.mikerspp.mtglibrary.data.Role
+import com.mikerspp.mtglibrary.data.roleCounts
 import com.mikerspp.mtglibrary.data.applyFilters
 import com.mikerspp.mtglibrary.data.setsOf
 import com.mikerspp.mtglibrary.data.subtypeCounts
@@ -37,6 +39,7 @@ data class CollectionUi(
     val value: Double = 0.0,
     val sets: List<Pair<String, String>> = emptyList(),
     val subtypes: List<Pair<String, Int>> = emptyList(),
+    val roleCounts: Map<Role, Int> = emptyMap(),
     val totalCopies: Int = 0,
     val loaded: Boolean = false,
 )
@@ -47,7 +50,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
     var busy by mutableStateOf<String?>(null)
         private set
 
-    val ui: StateFlow<CollectionUi> = combine(repo.owned, filters, Prices.flow) { all, f, _ -> build(all, f) }
+    val ui: StateFlow<CollectionUi> = combine(repo.owned, filters, Prices.flow, repo.roles) { all, f, _, roles -> build(all, f, roles) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CollectionUi())
 
@@ -126,8 +129,8 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         }
     }
 
-    private fun build(all: List<OwnedCard>, f: Filters): CollectionUi {
-        val sorted = applyFilters(all, f)
+    private fun build(all: List<OwnedCard>, f: Filters, roles: Map<String, Int>): CollectionUi {
+        val sorted = applyFilters(all, f, roles)
         return CollectionUi(
             cards = sorted,
             copies = sorted.sumOf { it.total },
@@ -135,6 +138,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
             value = sorted.sumOf { it.value },
             sets = setsOf(all),
             subtypes = subtypeCounts(all.map { it.card }, f.types),
+            roleCounts = roleCounts(all.map { it.card }, roles),
             totalCopies = all.sumOf { it.total },
             loaded = true,
         )
