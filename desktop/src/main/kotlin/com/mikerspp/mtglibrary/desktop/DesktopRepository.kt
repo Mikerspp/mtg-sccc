@@ -1,7 +1,7 @@
 package com.mikerspp.mtglibrary.desktop
 
 import com.mikerspp.mtglibrary.data.CardEntity
-import com.mikerspp.mtglibrary.data.Csv
+import com.mikerspp.mtglibrary.data.writeLibraryCsv
 import com.mikerspp.mtglibrary.data.DeckImportService
 import com.mikerspp.mtglibrary.data.DeckLine
 import com.mikerspp.mtglibrary.data.ImportPlan
@@ -456,26 +456,9 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         return withTimeoutOrNull(timeoutMs) { lib.map { it.maxSeq }.first { it > since } } ?: lib.value.maxSeq
     }
 
-    fun exportCsv(target: File): Int {
-        val list = owned.value.sortedBy { it.card.name.lowercase() }
-        target.bufferedWriter(Charsets.UTF_8).use { w ->
-            w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
-            list.forEach { o ->
-                val c = o.card
-                fun row(count: Int, foil: Boolean, price: Double?) {
-                    if (count <= 0) return
-                    val fields = listOf(
-                        c.name, c.setCode, c.collectorNumber, count.toString(),
-                        if (foil) "foil" else "", c.id, price?.toString() ?: "",
-                    )
-                    w.write(fields.joinToString(",") { Csv.escape(it) })
-                    w.write("\n")
-                }
-                row(o.quantity, false, c.priceEur)
-                row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
-            }
-        }
-        return list.size
+    fun exportCsv(target: File, cards: List<OwnedCard>): Int {
+        target.bufferedWriter(Charsets.UTF_8).use { writeLibraryCsv(it, cards) }
+        return cards.size
     }
 
     suspend fun importCsv(source: File): Pair<Int, Int> {

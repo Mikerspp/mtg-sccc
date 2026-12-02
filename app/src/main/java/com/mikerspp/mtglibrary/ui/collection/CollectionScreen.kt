@@ -67,6 +67,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
+import com.mikerspp.mtglibrary.ui.FilterFields
+import com.mikerspp.mtglibrary.data.Filters
+import com.mikerspp.mtglibrary.data.Sort
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.syncClient
 import com.mikerspp.mtglibrary.tradeStore
@@ -111,6 +114,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
     val decks by remember { context.repo.deckSummaries() }.collectAsStateWithLifecycle(emptyList())
     val locked by remember { context.tradeStore.locked }.collectAsStateWithLifecycle(emptyMap())
     val selecting = selection.isNotEmpty()
+    val filtered = filters.activeCount > 0 || filters.query.isNotBlank()
     val items = remember(ui.cards, selection, locked) {
         ui.cards.map {
             CardItem(
@@ -212,7 +216,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                                 menu = false
                                 vm.refreshPrices()
                             })
-                            DropdownMenuItem(text = { Text("Export CSV") }, onClick = {
+                            DropdownMenuItem(text = { Text(if (filtered) "Export filtered CSV" else "Export CSV") }, onClick = {
                                 menu = false
                                 exporter.launch("mtg-library.csv")
                             })
@@ -325,7 +329,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
         }
     }
 
-    if (sheet) FilterSheet(filters, ui.sets, ui.creatureTypes, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
+    if (sheet) FilterSheet(filters, ui.sets, ui.subtypes, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
     if (addDialog) AddByNameDialog(onDismiss = { addDialog = false })
     if (themeDialog) ThemeDialog(onDismiss = { themeDialog = false })
     if (makeDeck) {
@@ -368,11 +372,10 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
 private fun FilterSheet(
     f: Filters,
     sets: List<Pair<String, String>>,
-    creatureTypes: List<Pair<String, Int>>,
+    subtypes: List<Pair<String, Int>>,
     onChange: (Filters) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var setMenu by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -380,102 +383,7 @@ private fun FilterSheet(
                 .padding(bottom = 32.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            Label("Colors")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf('W' to "White", 'U' to "Blue", 'B' to "Black", 'R' to "Red", 'G' to "Green", 'C' to "Colorless").forEach { (c, label) ->
-                    FilterChip(
-                        selected = c in f.colors,
-                        onClick = { onChange(f.copy(colors = f.colors.toggle(c))) },
-                        label = { Text(label) },
-                    )
-                }
-            }
-            Label("Type")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = f.legendary,
-                    onClick = { onChange(f.copy(legendary = !f.legendary)) },
-                    label = { Text("Legendary") },
-                )
-                CARD_TYPES.forEach { t ->
-                    FilterChip(
-                        selected = t in f.types,
-                        onClick = { onChange(f.withType(t)) },
-                        label = { Text(t) },
-                    )
-                }
-            }
-            if ("Creature" in f.types && creatureTypes.isNotEmpty()) {
-                Label("Creature type")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    creatureTypes.forEach { (t, n) ->
-                        FilterChip(
-                            selected = t in f.creatureTypes,
-                            onClick = { onChange(f.copy(creatureTypes = f.creatureTypes.toggle(t))) },
-                            label = { Text("$t $n") },
-                        )
-                    }
-                }
-            }
-            Label("Mana value")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (0..7).forEach { n ->
-                    FilterChip(
-                        selected = f.mana == n,
-                        onClick = { onChange(f.copy(mana = if (f.mana == n) null else n)) },
-                        label = { Text(if (n == 7) "7+" else "$n") },
-                    )
-                }
-            }
-            Label("Set")
-            Box {
-                OutlinedButton(onClick = { setMenu = true }) {
-                    Text(f.set?.let { code -> sets.firstOrNull { it.first == code }?.second ?: code.uppercase() } ?: "All sets")
-                }
-                DropdownMenu(expanded = setMenu, onDismissRequest = { setMenu = false }) {
-                    DropdownMenuItem(text = { Text("All sets") }, onClick = {
-                        onChange(f.copy(set = null))
-                        setMenu = false
-                    })
-                    sets.forEach { (code, name) ->
-                        DropdownMenuItem(text = { Text("$name (${code.uppercase()})") }, onClick = {
-                            onChange(f.copy(set = code))
-                            setMenu = false
-                        })
-                    }
-                }
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Printing not confirmed only", Modifier.weight(1f))
-                Switch(checked = f.unconfirmed, onCheckedChange = { onChange(f.copy(unconfirmed = it)) })
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Foils only", Modifier.weight(1f))
-                Switch(checked = f.foilOnly, onCheckedChange = { onChange(f.copy(foilOnly = it)) })
-            }
-            TextButton(onClick = { onChange(Filters(query = f.query, sort = f.sort)) }) { Text("Clear filters") }
+            FilterFields(f, sets, subtypes, onChange)
         }
     }
-}
-
-@Composable
-private fun Label(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-}
-
-private fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
-
-private fun Filters.withType(t: String): Filters {
-    val next = types.toggle(t)
-    return copy(types = next, creatureTypes = if ("Creature" in next) creatureTypes else emptySet())
 }

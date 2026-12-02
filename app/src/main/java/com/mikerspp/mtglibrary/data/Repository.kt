@@ -255,29 +255,12 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         }
     }
 
-    suspend fun exportCsv(resolver: ContentResolver, uri: Uri): Int {
-        val list = dao.ownedList().sortedBy { it.card.name.lowercase() }
+    suspend fun exportCsv(resolver: ContentResolver, uri: Uri, cards: List<OwnedCard>): Int {
         withContext(Dispatchers.IO) {
             val out = resolver.openOutputStream(uri) ?: error("Cannot write file")
-            out.bufferedWriter().use { w ->
-                w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
-                list.forEach { o ->
-                    val c = o.card
-                    fun row(count: Int, foil: Boolean, price: Double?) {
-                        if (count <= 0) return
-                        val fields = listOf(
-                            c.name, c.setCode, c.collectorNumber, count.toString(),
-                            if (foil) "foil" else "", c.id, price?.toString() ?: "",
-                        )
-                        w.write(fields.joinToString(",") { Csv.escape(it) })
-                        w.write("\n")
-                    }
-                    row(o.quantity, false, c.priceEur)
-                    row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
-                }
-            }
+            out.bufferedWriter().use { writeLibraryCsv(it, cards) }
         }
-        return list.size
+        return cards.size
     }
 
     suspend fun importCsv(resolver: ContentResolver, uri: Uri): Pair<Int, Int> {

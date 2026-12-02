@@ -1,5 +1,7 @@
 package com.mikerspp.mtglibrary.data
 
+import java.io.Writer
+
 object Csv {
     fun escape(value: String): String =
         if (value.any { it == ',' || it == '"' || it == '\n' }) "\"" + value.replace("\"", "\"\"") + "\"" else value
@@ -36,6 +38,24 @@ object Csv {
         }
         out.add(sb.toString())
         return out
+    }
+}
+
+fun writeLibraryCsv(w: Writer, cards: List<OwnedCard>) {
+    w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
+    cards.sortedBy { it.card.name.lowercase() }.forEach { o ->
+        val c = o.card
+        fun row(count: Int, foil: Boolean, eur: Double?) {
+            if (count <= 0) return
+            val fields = listOf(
+                c.name, c.setCode, c.collectorNumber, count.toString(),
+                if (foil) "foil" else "", c.id, eur?.toString() ?: "",
+            )
+            w.write(fields.joinToString(",") { Csv.escape(it) })
+            w.write("\n")
+        }
+        row(o.quantity, false, c.priceEur)
+        row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
     }
 }
 

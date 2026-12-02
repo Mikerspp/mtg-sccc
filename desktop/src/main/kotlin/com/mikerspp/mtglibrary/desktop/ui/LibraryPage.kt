@@ -48,10 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.mikerspp.mtglibrary.data.OwnedCard
-import com.mikerspp.mtglibrary.data.creatureTypeCounts
-import com.mikerspp.mtglibrary.data.matchesColors
-import com.mikerspp.mtglibrary.data.matchesCreatureTypes
+import com.mikerspp.mtglibrary.data.Filters
+import com.mikerspp.mtglibrary.data.Sort
+import com.mikerspp.mtglibrary.data.applyFilters
+import com.mikerspp.mtglibrary.data.setsOf
+import com.mikerspp.mtglibrary.data.subtypeCounts
+import com.mikerspp.mtglibrary.ui.FilterFields
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.data.value
 import com.mikerspp.mtglibrary.desktop.DesktopRepository
@@ -70,53 +72,6 @@ import kotlinx.coroutines.launch
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
-
-enum class Sort(val label: String) {
-    NAME("Name"),
-    PRICE("Price"),
-    MANA("Mana value"),
-    RECENT("Recently added"),
-    SET("Set"),
-}
-
-val CARD_TYPES = listOf("Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Planeswalker", "Land", "Battle")
-
-data class Filters(
-    val query: String = "",
-    val colors: Set<Char> = emptySet(),
-    val types: Set<String> = emptySet(),
-    val creatureTypes: Set<String> = emptySet(),
-    val mana: Int? = null,
-    val set: String? = null,
-    val unconfirmed: Boolean = false,
-    val legendary: Boolean = false,
-    val foilOnly: Boolean = false,
-    val sort: Sort = Sort.NAME,
-)
-
-fun applyFilters(all: List<OwnedCard>, f: Filters): List<OwnedCard> {
-    val q = f.query.trim()
-    val mana = f.mana
-    val list = all.filter { o ->
-        val c = o.card
-        (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
-            matchesColors(c.colors, f.colors) &&
-            (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
-            matchesCreatureTypes(c.typeLine, f.creatureTypes) &&
-            (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
-            (f.set == null || c.setCode == f.set) &&
-            (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&
-            (!f.unconfirmed || !o.printingChosen) &&
-            (!f.foilOnly || o.foilQuantity > 0)
-    }
-    return when (f.sort) {
-        Sort.NAME -> list.sortedBy { it.card.name.lowercase() }
-        Sort.PRICE -> list.sortedByDescending { it.value / maxOf(it.total, 1) }
-        Sort.MANA -> list.sortedWith(compareBy({ it.card.cmc }, { it.card.name.lowercase() }))
-        Sort.RECENT -> list.sortedByDescending { it.addedAt }
-        Sort.SET -> list.sortedWith(compareBy({ it.card.setName }, { it.card.collectorNumber.padStart(6, '0') }))
-    }
-}
 
 fun chooseFile(title: String, save: Boolean, defaultName: String? = null): File? {
     val dialog = FileDialog(null as Frame?, title, if (save) FileDialog.SAVE else FileDialog.LOAD)
@@ -181,8 +136,9 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
             else -> selected = id
         }
     }
-    val sets = remember(owned) { owned.map { it.card.setCode to it.card.setName }.distinct().sortedBy { it.second } }
-    val creatureTypes = remember(owned) { creatureTypeCounts(owned.map { it.card }) }
+    val sets = remember(owned) { setsOf(owned) }
+    val subtypes = remember(owned, filters.types) { subtypeCounts(owned.map { it.card }, filters.types) }
+    val filtered = filters.activeCount > 0 || filters.query.isNotBlank()
 
     fun runBusy(label: String, block: suspend () -> String) {
         if (busy != null) return
@@ -198,7 +154,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     }
 
     Row(Modifier.fillMaxHeight()) {
-        FilterPanel(filters, sets, creatureTypes, onChange = { filters = it })
+        FilterPanel(filters, sets, subtypes, onChange = { filters = it })
         VerticalDivider()
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (selecting) {
@@ -273,10 +229,16 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                                 "Prices updated"
                             }
                         })
-                        DropdownMenuItem(text = { Text("Export CSV") }, onClick = {
+                        DropdownMenuItem(text = { Text(if (filtered) "Export filtered CSV" else "Export CSV") }, onClick = {
                             menu = false
+                            val list = shown
                             val file = chooseFile("Export CSV", save = true, defaultName = "mtg-library.csv")
-                            if (file != null) runBusy("Exporting…") { "Exported ${repo.exportCsv(file)} cards" }
+                            if (file != null) {
+                                runBusy("Exporting…") {
+                                    val n = repo.exportCsv(file, list)
+                                    if (filtered) "Exported $n filtered cards" else "Exported $n cards"
+                                }
+                            }
                         })
                         DropdownMenuItem(text = { Text("Import CSV") }, onClick = {
                             menu = false
@@ -395,104 +357,17 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
 private fun FilterPanel(
     f: Filters,
     sets: List<Pair<String, String>>,
-    creatureTypes: List<Pair<String, Int>>,
+    subtypes: List<Pair<String, Int>>,
     onChange: (Filters) -> Unit,
 ) {
-    var setMenu by remember { mutableStateOf(false) }
     Column(
         Modifier
             .width(250.dp)
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("Filters", style = MaterialTheme.typography.titleMedium)
-        Label("Colors")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf('W' to "White", 'U' to "Blue", 'B' to "Black", 'R' to "Red", 'G' to "Green", 'C' to "Colorless").forEach { (c, label) ->
-                FilterChip(
-                    selected = c in f.colors,
-                    onClick = { onChange(f.copy(colors = f.colors.toggle(c))) },
-                    label = { Text(label) },
-                )
-            }
-        }
-        Label("Type")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
-                selected = f.legendary,
-                onClick = { onChange(f.copy(legendary = !f.legendary)) },
-                label = { Text("Legendary") },
-            )
-            CARD_TYPES.forEach { t ->
-                FilterChip(
-                    selected = t in f.types,
-                    onClick = { onChange(f.withType(t)) },
-                    label = { Text(t) },
-                )
-            }
-        }
-        if ("Creature" in f.types && creatureTypes.isNotEmpty()) {
-            Label("Creature type")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                creatureTypes.forEach { (t, n) ->
-                    FilterChip(
-                        selected = t in f.creatureTypes,
-                        onClick = { onChange(f.copy(creatureTypes = f.creatureTypes.toggle(t))) },
-                        label = { Text("$t $n") },
-                    )
-                }
-            }
-        }
-        Label("Mana value")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            (0..7).forEach { n ->
-                FilterChip(
-                    selected = f.mana == n,
-                    onClick = { onChange(f.copy(mana = if (f.mana == n) null else n)) },
-                    label = { Text(if (n == 7) "7+" else "$n") },
-                )
-            }
-        }
-        Label("Set")
-        Box {
-            OutlinedButton(onClick = { setMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(f.set?.let { code -> sets.firstOrNull { it.first == code }?.second ?: code.uppercase() } ?: "All sets", maxLines = 1)
-            }
-            DropdownMenu(expanded = setMenu, onDismissRequest = { setMenu = false }) {
-                DropdownMenuItem(text = { Text("All sets") }, onClick = {
-                    onChange(f.copy(set = null))
-                    setMenu = false
-                })
-                sets.forEach { (code, name) ->
-                    DropdownMenuItem(text = { Text("$name (${code.uppercase()})") }, onClick = {
-                        onChange(f.copy(set = code))
-                        setMenu = false
-                    })
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Printing not confirmed", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(checked = f.unconfirmed, onCheckedChange = { onChange(f.copy(unconfirmed = it)) })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Foils only", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(checked = f.foilOnly, onCheckedChange = { onChange(f.copy(foilOnly = it)) })
-        }
-        TextButton(onClick = { onChange(Filters(query = f.query, sort = f.sort)) }) { Text("Clear filters") }
+        FilterFields(f, sets, subtypes, onChange)
     }
-}
-
-@Composable
-private fun Label(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-}
-
-private fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
-
-private fun Filters.withType(t: String): Filters {
-    val next = types.toggle(t)
-    return copy(types = next, creatureTypes = if ("Creature" in next) creatureTypes else emptySet())
 }
