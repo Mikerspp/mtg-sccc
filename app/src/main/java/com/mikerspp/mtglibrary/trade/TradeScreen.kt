@@ -153,7 +153,7 @@ fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> U
             )
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Binder") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wants") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wishlist") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Friends") })
                 Tab(selected = tab == 3, onClick = { tab = 3 }, text = {
                     BadgedBox(badge = { if (pendingCount > 0) Badge { Text("$pendingCount") } }) { Text("Trades") }
@@ -258,7 +258,7 @@ private fun WantsTab(onCard: (String) -> Unit) {
     var add by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         if (wants.isEmpty()) {
-            Text("No wants yet. Tap + to add cards you're looking for.", Modifier.padding(24.dp))
+            Text("Wishlist is empty. Tap + to add cards you're looking for. They leave the list when you add a copy to your library.", Modifier.padding(24.dp))
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                 items(wants, key = { it.card.oracleId }) { w ->
@@ -276,7 +276,7 @@ private fun WantsTab(onCard: (String) -> Unit) {
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp),
-        ) { Icon(Icons.Default.Add, "Add want") }
+        ) { Icon(Icons.Default.Add, "Add to wishlist") }
     }
     if (add) {
         AddByNameDialog(onDismiss = { add = false }, addToLibrary = false) { card -> scope.launch { store.addWant(card) } }

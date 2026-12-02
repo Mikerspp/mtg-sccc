@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -206,7 +207,18 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
                 l.putEntry(SyncEntry(cardId, normal, foils, (e?.printingChosen ?: false) || chosen, e?.addedAt ?: t, t))
             }
         }
+        if (n > 0 && result > 0) fulfilWish(cardId)
         return result
+    }
+
+    val wishlistHits = MutableSharedFlow<String>(extraBufferCapacity = 256)
+
+    private fun fulfilWish(cardId: String) {
+        val l = lib.value
+        val card = l.cards[cardId] ?: return
+        if (card.oracleId !in l.wants) return
+        removeWant(card.oracleId)
+        wishlistHits.tryEmit(card.name)
     }
 
     fun setQuantity(cardId: String, q: Int, foil: Boolean = false) {

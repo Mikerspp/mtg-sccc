@@ -26,6 +26,9 @@ interface MtgDao {
     @Query("SELECT * FROM cards WHERE id = :id")
     fun cardFlow(id: String): Flow<CardEntity?>
 
+    @Query("SELECT * FROM cards WHERE id = :id")
+    suspend fun card(id: String): CardEntity?
+
     @Query(
         "SELECT cards.* FROM cards JOIN entries ON entries.cardId = cards.id " +
             "WHERE cards.name = :name COLLATE NOCASE ORDER BY (entries.quantity + entries.foilQuantity) DESC LIMIT 1"

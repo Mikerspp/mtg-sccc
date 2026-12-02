@@ -2,6 +2,10 @@
 
 package com.mikerspp.mtglibrary
 
+import android.widget.Toast
+import com.mikerspp.mtglibrary.data.collectBatches
+import com.mikerspp.mtglibrary.data.wishlistNotice
+
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -105,6 +109,9 @@ private fun AppNav() {
                 Unit
             }
         }
+    }
+    LaunchedEffect(Unit) {
+        collectBatches(context.repo.wishlistHits) { Toast.makeText(context, wishlistNotice(it), Toast.LENGTH_SHORT).show() }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {

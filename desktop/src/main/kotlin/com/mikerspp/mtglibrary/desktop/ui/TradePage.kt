@@ -97,14 +97,14 @@ fun TradePage(repo: DesktopRepository) {
                 Text("Trade", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "Trading happens phone to phone. Binder, wants and trades sync here.",
+                    "Trading happens phone to phone. Binder, wishlist and trades sync here.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Binder (${binder.size})") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wants (${wants.size})") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wishlist (${wants.size})") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = {
                     BadgedBox(badge = { if (pending > 0) Badge { Text("$pending") } }) { Text("Trades") }
                 })
@@ -131,11 +131,11 @@ fun TradePage(repo: DesktopRepository) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                             FilledTonalButton(onClick = { addWant = true }) {
                                 Icon(Icons.Default.Add, null)
-                                Text("Add want", Modifier.padding(start = 6.dp))
+                                Text("Add to wishlist", Modifier.padding(start = 6.dp))
                             }
                         }
                         if (wants.isEmpty()) {
-                            Text("No wants yet.", Modifier.padding(24.dp))
+                            Text("Wishlist is empty. Cards leave it when you add a copy to your library.", Modifier.padding(24.dp))
                         } else {
                             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
                                 items(wants, key = { it.oracleId }) { c ->
@@ -147,7 +147,7 @@ fun TradePage(repo: DesktopRepository) {
                                         trailingContent = {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(euro(c.priceEur))
-                                                IconButton(onClick = { repo.removeWant(c.oracleId) }) { Icon(Icons.Default.Close, "Remove want") }
+                                                IconButton(onClick = { repo.removeWant(c.oracleId) }) { Icon(Icons.Default.Close, "Remove from wishlist") }
                                             }
                                         },
                                     )

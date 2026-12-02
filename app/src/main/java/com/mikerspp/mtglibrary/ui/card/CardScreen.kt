@@ -233,7 +233,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         OutlinedButton(
             onClick = { scope.launch { if (wanted) tradeStore.removeWant(c.oracleId) else tradeStore.addWant(c) } },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (wanted) "Remove from wants" else "Add to wants") }
+        ) { Text(if (wanted) "Remove from wishlist" else "Add to wishlist") }
         if (qty > 0) {
             val forTrade = minOf(binder?.quantity ?: 0, normal)
             val forTradeFoil = minOf(binder?.foilQuantity ?: 0, foils)

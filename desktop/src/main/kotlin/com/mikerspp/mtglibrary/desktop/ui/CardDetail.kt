@@ -189,7 +189,7 @@ fun CardDetail(
         OutlinedButton(
             onClick = { if (wanted) repo.removeWant(card.oracleId) else repo.addWant(card) },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (wanted) "Remove from wants" else "Add to wants") }
+        ) { Text(if (wanted) "Remove from wishlist" else "Add to wishlist") }
         if (normal + foils > 0) {
             val b = lib.binder[card.id]
             val forTrade = minOf(b?.quantity ?: 0, normal)

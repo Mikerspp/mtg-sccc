@@ -28,6 +28,16 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     fun notifyChanged() = touched()
 
+    val wishlistHits = MutableSharedFlow<String>(extraBufferCapacity = 256)
+
+    private suspend fun fulfilWish(cardId: String) {
+        val card = dao.card(cardId) ?: return
+        if (tdao.want(card.oracleId) == null) return
+        tdao.dropWant(card.oracleId)
+        stone(Kinds.WANT, card.oracleId)
+        wishlistHits.tryEmit(card.name)
+    }
+
     private val tdao get() = db.tradeDao()
 
     private suspend fun stone(kind: String, key: String) {
@@ -133,6 +143,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                     foilQuantity = foils,
                 )
             )
+            if (n > 0) fulfilWish(cardId)
         }
         normal + foils
     }

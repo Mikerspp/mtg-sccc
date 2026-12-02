@@ -131,14 +131,14 @@ fun TradeSessionScreen(onBack: () -> Unit) {
                 0 -> PickList(
                     cards = link.peerBinder,
                     wants = link.myWants,
-                    wantLabel = "You want",
+                    wantLabel = "On your wishlist",
                     picks = link.getPicks,
                     empty = "$name has nothing for trade.",
                 ) { card, foil, d -> link.pick(false, card, foil, d) }
                 1 -> PickList(
                     cards = link.myCards,
                     wants = link.peerWants,
-                    wantLabel = "They want",
+                    wantLabel = "On their wishlist",
                     picks = link.givePicks,
                     empty = "Your binder is empty. Mark cards For trade in Library.",
                 ) { card, foil, d -> link.pick(true, card, foil, d) }
