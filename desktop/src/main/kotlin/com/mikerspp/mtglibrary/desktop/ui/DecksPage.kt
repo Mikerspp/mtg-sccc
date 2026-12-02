@@ -24,8 +24,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -167,6 +169,7 @@ private fun androidx.compose.foundation.layout.RowScope.DeckDetail(repo: Desktop
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
+    var query by remember(uid) { mutableStateOf("") }
 
     val commanderFormat = deck.format == com.mikerspp.mtglibrary.data.FORMAT_COMMANDER
     val commanderIds = listOfNotNull(deck.commander1, deck.commander2)
@@ -178,11 +181,13 @@ private fun androidx.compose.foundation.layout.RowScope.DeckDetail(repo: Desktop
     fun duplicate(l: DeckLine) = commanderFormat && l.quantity > 1 && !l.card.typeLine.contains("Basic", ignoreCase = true)
     fun item(l: DeckLine) = CardItem(l.card.oracleId, l.card, l.quantity, warn = offColor(l) || duplicate(l), dim = l.owned < l.quantity)
 
+    val q = query.trim()
+    fun hit(l: DeckLine) = q.isEmpty() || l.card.name.contains(q, ignoreCase = true)
     val rest = lines
-        .filter { !commanderFormat || it.card.oracleId !in commanderIds }
+        .filter { (!commanderFormat || it.card.oracleId !in commanderIds) && hit(it) }
         .sortedWith(compareBy({ typeRank(it.card.typeLine) }, { it.card.cmc }, { it.card.name.lowercase() }))
     val items = rest.map { item(it) }
-    val pinned = if (hasCommander) "Commander" to commanders.map { item(it) } else null
+    val pinned = commanders.filter { hit(it) }.takeIf { it.isNotEmpty() }?.let { list -> "Commander" to list.map { item(it) } }
     val byKey = lines.associateBy { it.card.oracleId }
     val ordered = (pinned?.second.orEmpty() + items).map { it.card.id }
 
@@ -201,6 +206,18 @@ private fun androidx.compose.foundation.layout.RowScope.DeckDetail(repo: Desktop
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(deck.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search this deck") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear") }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.width(260.dp),
+                )
+                Spacer(Modifier.width(8.dp))
                 ViewMenu(view)
                 FilledTonalButton(onClick = { add = true }) {
                     Icon(Icons.Default.Add, null)
@@ -246,7 +263,7 @@ private fun androidx.compose.foundation.layout.RowScope.DeckDetail(repo: Desktop
             onOpen = { selectedCard = it.card.id },
             pinned = pinned,
             listSections = true,
-            emptyText = "Empty deck. Click Add card, or scan on the phone into this deck.",
+            emptyText = if (lines.isNotEmpty() && q.isNotEmpty()) "No cards in this deck match \"$q\"." else "Empty deck. Click Add card, or scan on the phone into this deck.",
             bottomPadding = 16.dp,
         ) { cardItem ->
             val line = byKey[cardItem.key]

@@ -24,6 +24,9 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -157,6 +160,8 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
 
     val d = deck
     val commanderFormat = d?.isCommander == true
@@ -175,11 +180,13 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
         dim = l.owned < l.quantity,
     )
 
+    val q = query.trim()
+    fun hit(l: DeckLine) = q.isEmpty() || l.card.name.contains(q, ignoreCase = true)
     val rest = lines
-        .filter { it.card.oracleId !in commanderIds || !commanderFormat }
+        .filter { (it.card.oracleId !in commanderIds || !commanderFormat) && hit(it) }
         .sortedWith(compareBy({ typeRank(it.card.typeLine) }, { it.card.cmc }, { it.card.name.lowercase() }))
     val items = rest.map { item(it) }
-    val pinned = if (hasCommander) "Commander" to commanders.map { item(it) } else null
+    val pinned = commanders.filter { hit(it) }.takeIf { it.isNotEmpty() }?.let { list -> "Commander" to list.map { item(it) } }
     val byKey = lines.associateBy { it.card.oracleId }
 
     val total = lines.sumOf { it.quantity }
@@ -209,6 +216,10 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
                         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            searching = !searching
+                            if (!searching) query = ""
+                        }) { Icon(if (searching) Icons.Default.SearchOff else Icons.Default.Search, "Search this deck") }
                         IconButton(onClick = onScan) { Icon(Icons.Default.CameraAlt, "Scan into this deck") }
                         ViewMenu(view)
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
@@ -244,6 +255,21 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
+                if (searching) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search this deck") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear") }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    )
+                }
                 if (commanderFormat && !hasCommander) {
                     Text(
                         "Open a card in this deck and tap Set as commander.",
@@ -264,7 +290,7 @@ fun DeckScreen(deckId: Long, onBack: () -> Unit, onCard: (String) -> Unit, onSca
             modifier = Modifier.padding(padding),
             pinned = pinned,
             listSections = true,
-            emptyText = "Empty deck. Tap + to add cards you own, or scan.",
+            emptyText = if (lines.isNotEmpty() && q.isNotEmpty()) "No cards in this deck match \"$q\"." else "Empty deck. Tap + to add cards you own, or scan.",
         ) { cardItem ->
             val line = byKey[cardItem.key]
             if (line != null) {
