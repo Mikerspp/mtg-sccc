@@ -66,6 +66,7 @@ import com.mikerspp.mtglibrary.desktop.ui.TradePage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import java.io.File
@@ -104,6 +105,13 @@ fun main() {
     val app = DesktopApp(repo, server, settings)
     SingletonImageLoader.setSafe { context -> imageLoader(context, dir) }
     server.start()
+    scope.launch {
+        try {
+            repo.refreshStale()
+        } catch (e: Exception) {
+            Unit
+        }
+    }
 
     application {
         Window(

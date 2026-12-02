@@ -1,6 +1,7 @@
 package com.mikerspp.mtglibrary.data
 
 import java.io.Writer
+import org.json.JSONObject
 
 object Csv {
     fun escape(value: String): String =
@@ -86,3 +87,43 @@ fun parseImport(lines: List<String>): List<ImportRow> {
         if (row.quantity > 0 && (row.id != null || row.name != null || (row.set != null && row.number != null))) row else null
     }
 }
+
+suspend fun Scryfall.resolve(
+    rows: List<ImportRow>,
+    store: suspend (List<CardEntity>) -> Unit,
+): Pair<List<Pair<ImportRow, CardEntity>>, Int> {
+    val found = ArrayList<Pair<ImportRow, CardEntity>>()
+    var failed = 0
+    rows.chunked(75).forEach { chunk ->
+        val identifiers = chunk.map { r ->
+            when {
+                r.id != null -> JSONObject().put("id", r.id)
+                r.set != null && r.number != null -> JSONObject().put("set", r.set).put("collector_number", r.number)
+                else -> JSONObject().put("name", r.name).also { o -> if (r.set != null) o.put("set", r.set) }
+            }
+        }
+        val cards = collection(identifiers)
+        store(cards)
+        val byId = cards.associateBy { it.id }
+        val bySetNumber = cards.associateBy { "${it.setCode}|${it.collectorNumber}".lowercase() }
+        val byName = HashMap<String, CardEntity>()
+        cards.forEach {
+            byName[it.name.lowercase()] = it
+            byName[it.name.substringBefore(" // ").lowercase()] = it
+        }
+        for (r in chunk) {
+            val card = when {
+                r.id != null -> byId[r.id]
+                r.set != null && r.number != null -> bySetNumber["${r.set}|${r.number}".lowercase()]
+                else -> byName[r.name.orEmpty().lowercase()]
+            }
+            if (card == null) failed++ else found.add(r to card)
+        }
+    }
+    return found to failed
+}
+
+fun stagedFrom(found: List<Pair<ImportRow, CardEntity>>): List<StagedCard> =
+    found.groupBy { it.second.id }.map { (id, list) ->
+        StagedCard(id, list.filter { !it.first.foil }.sumOf { it.first.quantity }, list.filter { it.first.foil }.sumOf { it.first.quantity })
+    }

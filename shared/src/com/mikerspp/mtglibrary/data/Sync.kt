@@ -16,6 +16,7 @@ object Kinds {
     const val DECK_CARD = "deck_card"
     const val BINDER = "binder"
     const val WANT = "want"
+    const val STAGED = "staged"
 }
 
 data class SyncEntry(
@@ -35,6 +36,7 @@ data class SyncDeck(
     val commander1: String?,
     val commander2: String?,
     val updatedAt: Long,
+    val bracket: Int? = null,
 )
 
 data class SyncDeckCard(
@@ -43,11 +45,20 @@ data class SyncDeckCard(
     val cardId: String,
     val quantity: Int,
     val updatedAt: Long,
+    val board: String = BOARD_MAIN,
 ) {
-    val key: String get() = deckCardKey(deckUid, oracleId)
+    val key: String get() = deckCardKey(deckUid, oracleId, board)
 }
 
-fun deckCardKey(deckUid: String, oracleId: String) = "$deckUid|$oracleId"
+fun deckCardKey(deckUid: String, oracleId: String, board: String = BOARD_MAIN) =
+    if (board == BOARD_MAIN) "$deckUid|$oracleId" else "$deckUid|$oracleId|$board"
+
+data class DeckCardRef(val deckUid: String, val oracleId: String, val board: String)
+
+fun parseDeckCardKey(key: String): DeckCardRef {
+    val parts = key.split("|")
+    return DeckCardRef(parts[0], parts.getOrElse(1) { "" }, parts.getOrElse(2) { BOARD_MAIN })
+}
 
 data class Tombstone(val kind: String, val key: String, val deletedAt: Long)
 
@@ -66,6 +77,16 @@ data class SyncTrade(
     val closedAt: Long?,
     val updatedAt: Long,
     val lines: List<SyncTradeLine>,
+)
+
+data class StagedCard(val cardId: String, val quantity: Int, val foilQuantity: Int)
+
+data class SyncStaged(
+    val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val cards: List<StagedCard>,
 )
 
 fun tradeWins(remote: SyncTrade, local: SyncTrade?): Boolean = when {
@@ -90,6 +111,7 @@ data class SyncState(
     val binder: List<SyncBinder> = emptyList(),
     val wants: List<SyncWant> = emptyList(),
     val trades: List<SyncTrade> = emptyList(),
+    val staged: List<SyncStaged> = emptyList(),
     val prices: List<PricePoint> = emptyList(),
 )
 
@@ -117,6 +139,7 @@ fun mergeStates(a: SyncState, b: SyncState): SyncState {
     val trades = (a.trades + b.trades).groupBy { it.id }.values.map { list ->
         list.reduce { best, t -> if (tradeWins(t, best)) t else best }
     }
+    val staged = pick(a.staged + b.staged, Kinds.STAGED, { it.id }, { it.updatedAt })
 
     val live = mapOf(
         Kinds.ENTRY to entries.map { it.cardId }.toSet(),
@@ -124,9 +147,10 @@ fun mergeStates(a: SyncState, b: SyncState): SyncState {
         Kinds.DECK_CARD to deckCards.map { it.key }.toSet(),
         Kinds.BINDER to binder.map { it.cardId }.toSet(),
         Kinds.WANT to wants.map { it.oracleId }.toSet(),
+        Kinds.STAGED to staged.map { it.id }.toSet(),
     )
     val tombstones = stones.values.filter { s -> s.key !in (live[s.kind] ?: emptySet()) }
-    return SyncState(cards, entries, decks, deckCards, tombstones, binder, wants, trades)
+    return SyncState(cards, entries, decks, deckCards, tombstones, binder, wants, trades, staged)
 }
 
 object SyncCodec {
@@ -151,6 +175,7 @@ object SyncCodec {
                 .put("commander1", d.commander1 ?: JSONObject.NULL)
                 .put("commander2", d.commander2 ?: JSONObject.NULL)
                 .put("updatedAt", d.updatedAt)
+                .put("bracket", d.bracket ?: JSONObject.NULL)
         }))
         .put("deckCards", JSONArray(s.deckCards.map { dc ->
             JSONObject()
@@ -159,6 +184,7 @@ object SyncCodec {
                 .put("cardId", dc.cardId)
                 .put("quantity", dc.quantity)
                 .put("updatedAt", dc.updatedAt)
+                .put("board", dc.board)
         }))
         .put("tombstones", JSONArray(s.tombstones.map { t ->
             JSONObject().put("kind", t.kind).put("key", t.key).put("deletedAt", t.deletedAt)
@@ -194,6 +220,16 @@ object SyncCodec {
                         .put("quantity", l.quantity)
                 }))
         }))
+        .put("staged", JSONArray(s.staged.map { b ->
+            JSONObject()
+                .put("id", b.id)
+                .put("name", b.name)
+                .put("createdAt", b.createdAt)
+                .put("updatedAt", b.updatedAt)
+                .put("cards", JSONArray(b.cards.map { c ->
+                    JSONObject().put("cardId", c.cardId).put("quantity", c.quantity).put("foilQuantity", c.foilQuantity)
+                }))
+        }))
         .put("prices", JSONArray(s.prices.groupBy { it.day }.map { (day, list) ->
             JSONObject().put("day", day).put("rows", JSONArray(list.map { p ->
                 JSONArray().put(p.cardId).put(p.eur.orNull()).put(p.eurFoil.orNull()).put(p.usd.orNull()).put(p.usdFoil.orNull()).put(p.at)
@@ -224,6 +260,7 @@ object SyncCodec {
                     commander1 = d.nullableString("commander1"),
                     commander2 = d.nullableString("commander2"),
                     updatedAt = d.optLong("updatedAt"),
+                    bracket = if (d.has("bracket") && !d.isNull("bracket")) d.optInt("bracket") else null,
                 )
             },
             deckCards = o.objects("deckCards").map { dc ->
@@ -233,6 +270,7 @@ object SyncCodec {
                     cardId = dc.getString("cardId"),
                     quantity = dc.optInt("quantity"),
                     updatedAt = dc.optLong("updatedAt"),
+                    board = dc.optString("board", BOARD_MAIN).ifEmpty { BOARD_MAIN },
                 )
             },
             tombstones = o.objects("tombstones").map { t ->
@@ -255,6 +293,17 @@ object SyncCodec {
                     updatedAt = t.optLong("updatedAt"),
                     lines = t.objects("lines").map { l ->
                         SyncTradeLine(l.getString("cardId"), l.optBoolean("foil"), l.optBoolean("outgoing"), l.optInt("quantity"))
+                    },
+                )
+            },
+            staged = o.objects("staged").map { b ->
+                SyncStaged(
+                    id = b.getString("id"),
+                    name = b.optString("name"),
+                    createdAt = b.optLong("createdAt"),
+                    updatedAt = b.optLong("updatedAt"),
+                    cards = b.objects("cards").map { c ->
+                        StagedCard(c.getString("cardId"), c.optInt("quantity"), c.optInt("foilQuantity"))
                     },
                 )
             },
@@ -292,6 +341,11 @@ object SyncCodec {
         .put("priceEurFoil", c.priceEurFoil ?: JSONObject.NULL)
         .put("releasedAt", c.releasedAt)
         .put("updatedAt", c.updatedAt)
+        .put("legalities", c.legalities)
+        .put("backImage", c.backImage ?: JSONObject.NULL)
+        .put("oracleText", c.oracleText)
+        .put("keywords", c.keywords)
+        .put("edhrecRank", c.edhrecRank ?: JSONObject.NULL)
         .put("priceUsd", c.priceUsd ?: JSONObject.NULL)
         .put("priceUsdFoil", c.priceUsdFoil ?: JSONObject.NULL)
 
@@ -314,6 +368,11 @@ object SyncCodec {
         priceEurFoil = if (o.isNull("priceEurFoil")) null else o.optDouble("priceEurFoil"),
         releasedAt = o.optString("releasedAt"),
         updatedAt = o.optLong("updatedAt"),
+        legalities = o.optString("legalities"),
+        backImage = o.nullableString("backImage"),
+        oracleText = o.optString("oracleText"),
+        keywords = o.optString("keywords"),
+        edhrecRank = if (o.has("edhrecRank") && !o.isNull("edhrecRank")) o.optInt("edhrecRank") else null,
         priceUsd = if (o.isNull("priceUsd")) null else o.optDouble("priceUsd"),
         priceUsdFoil = if (o.isNull("priceUsdFoil")) null else o.optDouble("priceUsdFoil"),
     )

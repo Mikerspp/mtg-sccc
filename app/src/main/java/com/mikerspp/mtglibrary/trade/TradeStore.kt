@@ -10,20 +10,25 @@ import androidx.room.withTransaction
 import com.mikerspp.mtglibrary.data.AppDatabase
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.Kinds
+import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
 import com.mikerspp.mtglibrary.data.STATUS_DONE
 import com.mikerspp.mtglibrary.data.STATUS_PENDING
 import com.mikerspp.mtglibrary.data.TombstoneEntity
+import com.mikerspp.mtglibrary.data.stagedFrom
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-data class TradeCard(val card: CardEntity, val normal: Int, val foil: Int)
+data class TradeCard(val card: CardEntity, val normal: Int, val foil: Int, val listed: Boolean = true)
 
 data class TradeLine(val card: CardEntity, val foil: Boolean, val quantity: Int)
 
@@ -32,6 +37,8 @@ data class TradeView(
     val give: List<LineCard>,
     val get: List<LineCard>,
 )
+
+data class StagedImport(val id: String, val rows: Int, val failed: Int)
 
 fun lineKey(cardId: String, foil: Boolean) = "$cardId|$foil"
 
@@ -62,12 +69,23 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
         lines.groupBy { it.cardId }.mapValues { (_, l) -> l.sumOf { it.quantity } }
     }
 
-    val available: Flow<List<TradeCard>> = combine(dao.binderCards(), dao.lockedLines()) { binder, lines ->
-        availableFrom(binder, lines)
+    val shareLibrary = MutableStateFlow(prefs.getBoolean("shareLibrary", false))
+
+    fun setShareLibrary(on: Boolean) {
+        shareLibrary.value = on
+        prefs.edit().putBoolean("shareLibrary", on).apply()
     }
 
+    val available: Flow<List<TradeCard>> =
+        combine(dao.binderCards(), dao.lockedLines(), repo.owned, shareLibrary) { binder, lines, owned, all ->
+            if (all) libraryFrom(owned, binder, lines) else availableFrom(binder, lines)
+        }
+
+    private fun lockedBy(lines: List<TradeLineEntity>) =
+        lines.groupBy { lineKey(it.cardId, it.foil) }.mapValues { (_, l) -> l.sumOf { it.quantity } }
+
     private fun availableFrom(binder: List<BinderCard>, lines: List<TradeLineEntity>): List<TradeCard> {
-        val lockedBy = lines.groupBy { lineKey(it.cardId, it.foil) }.mapValues { (_, l) -> l.sumOf { it.quantity } }
+        val lockedBy = lockedBy(lines)
         return binder.mapNotNull { b ->
             val normal = (minOf(b.forTrade, b.owned) - (lockedBy[lineKey(b.card.id, false)] ?: 0)).coerceAtLeast(0)
             val foil = (minOf(b.forTradeFoil, b.ownedFoil) - (lockedBy[lineKey(b.card.id, true)] ?: 0)).coerceAtLeast(0)
@@ -75,9 +93,20 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
         }
     }
 
+    private fun libraryFrom(owned: List<OwnedCard>, binder: List<BinderCard>, lines: List<TradeLineEntity>): List<TradeCard> {
+        val lockedBy = lockedBy(lines)
+        val listed = binder.filter { it.forTrade + it.forTradeFoil > 0 }.map { it.card.id }.toSet()
+        return owned.mapNotNull { o ->
+            val normal = (o.quantity - (lockedBy[lineKey(o.card.id, false)] ?: 0)).coerceAtLeast(0)
+            val foil = (o.foilQuantity - (lockedBy[lineKey(o.card.id, true)] ?: 0)).coerceAtLeast(0)
+            if (normal + foil > 0) TradeCard(o.card, normal, foil, o.card.id in listed) else null
+        }
+    }
+
     suspend fun availableNow(): Map<String, Int> {
         val binder = dao.binderCardsNow()
-        val list = availableFrom(binder, dao.lockedLinesNow())
+        val lines = dao.lockedLinesNow()
+        val list = if (shareLibrary.value) libraryFrom(repo.ownedNow(), binder, lines) else availableFrom(binder, lines)
         return buildMap {
             list.forEach {
                 put(lineKey(it.card.id, false), it.normal)
@@ -137,6 +166,57 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
         if (dao.want(oracleId) == null) return
         dao.dropWant(oracleId)
         mtg.upsertTombstone(TombstoneEntity(Kinds.WANT, oracleId, now()))
+        repo.notifyChanged()
+    }
+
+    val stagedSummaries: Flow<List<StagedSummary>> = dao.stagedSummaries()
+    fun stagedFlow(id: String) = dao.stagedFlow(id)
+    fun stagedCards(id: String) = dao.stagedCards(id)
+
+    var stagedBusy by mutableStateOf(false)
+        private set
+    var stagedStatus by mutableStateOf<String?>(null)
+        private set
+
+    fun importStaged(scope: CoroutineScope, name: String, read: suspend () -> List<String>) {
+        if (stagedBusy) return
+        stagedBusy = true
+        stagedStatus = "Importing $name…"
+        scope.launch(Dispatchers.Main) {
+            stagedStatus = try {
+                val r = importStaged(name, read())
+                if (r.failed == 0) "Imported ${r.rows} rows into $name" else "Imported ${r.rows} rows into $name. ${r.failed} not found."
+            } catch (e: Exception) {
+                "Import failed: ${e.message ?: "network error"}"
+            }
+            stagedBusy = false
+        }
+    }
+
+    private suspend fun importStaged(name: String, lines: List<String>): StagedImport {
+        val (found, failed) = repo.resolveRows(lines)
+        val id = UUID.randomUUID().toString()
+        val t = now()
+        db.withTransaction {
+            dao.putStaged(StagedEntity(id, name, t, t))
+            dao.putStagedCards(stagedFrom(found).map { StagedCardEntity(id, it.cardId, it.quantity, it.foilQuantity) })
+        }
+        repo.notifyChanged()
+        return StagedImport(id, found.size, failed)
+    }
+
+    suspend fun renameStaged(id: String, name: String) {
+        val old = dao.staged(id) ?: return
+        dao.putStaged(old.copy(name = name, updatedAt = now()))
+        repo.notifyChanged()
+    }
+
+    suspend fun deleteStaged(id: String) {
+        db.withTransaction {
+            dao.clearStagedCards(id)
+            dao.dropStaged(id)
+            mtg.upsertTombstone(TombstoneEntity(Kinds.STAGED, id, now()))
+        }
         repo.notifyChanged()
     }
 

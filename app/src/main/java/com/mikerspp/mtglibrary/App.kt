@@ -13,17 +13,17 @@ import com.mikerspp.mtglibrary.data.DeckImportService
 import com.mikerspp.mtglibrary.data.MIGRATION_1_2
 import com.mikerspp.mtglibrary.data.MIGRATION_2_3
 import com.mikerspp.mtglibrary.data.MIGRATION_3_4
-import com.mikerspp.mtglibrary.data.MIGRATION_6_7
 import com.mikerspp.mtglibrary.data.MIGRATION_7_8
 import com.mikerspp.mtglibrary.data.MIGRATION_8_9
 import com.mikerspp.mtglibrary.data.PriceWorker
 import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.Scryfall
+import com.mikerspp.mtglibrary.data.Spellbook
 import com.mikerspp.mtglibrary.data.USER_AGENT
 import com.mikerspp.mtglibrary.sync.SyncClient
 import com.mikerspp.mtglibrary.trade.MIGRATION_4_5
 import com.mikerspp.mtglibrary.trade.MIGRATION_5_6
-import com.mikerspp.mtglibrary.trade.MIGRATION_9_10
+import com.mikerspp.mtglibrary.trade.MIGRATION_6_7
 import com.mikerspp.mtglibrary.trade.TradeLink
 import com.mikerspp.mtglibrary.trade.TradeStore
 import com.mikerspp.mtglibrary.ui.ThemeState
@@ -40,7 +40,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     private val db: AppDatabase by lazy {
         Room.databaseBuilder(this, AppDatabase::class.java, "mtg.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .build()
     }
 
@@ -55,6 +55,8 @@ class App : Application(), SingletonImageLoader.Factory {
     val syncClient: SyncClient by lazy { SyncClient(this, repo) }
 
     val importService: DeckImportService by lazy { DeckImportService(Scryfall()) }
+
+    val spellbook: Spellbook by lazy { Spellbook() }
 
     val themeState: ThemeState by lazy { ThemeState(getSharedPreferences("app", MODE_PRIVATE)) }
 
@@ -84,6 +86,9 @@ val Context.syncClient: SyncClient
 
 val Context.importService: DeckImportService
     get() = (applicationContext as App).importService
+
+val Context.spellbook: Spellbook
+    get() = (applicationContext as App).spellbook
 
 val Context.appScope: CoroutineScope
     get() = (applicationContext as App).scope

@@ -15,7 +15,7 @@ data class Filters(
     val colors: Set<Char> = emptySet(),
     val types: Set<String> = emptySet(),
     val subtypes: Set<String> = emptySet(),
-    val roles: Set<Role> = emptySet(),
+    val roles: Set<TagRole> = emptySet(),
     val mana: Int? = null,
     val set: String? = null,
     val unconfirmed: Boolean = false,

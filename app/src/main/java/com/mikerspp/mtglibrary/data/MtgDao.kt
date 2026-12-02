@@ -1,6 +1,7 @@
 package com.mikerspp.mtglibrary.data
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Upsert
@@ -14,6 +15,20 @@ private const val LOCKED_RAW =
         "WHERE t.status = 'pending' AND l.outgoing = 1 AND c.oracleId = dc.oracleId)"
 
 private const val OWNED_FOR_ORACLE = "MAX($OWNED_RAW - $LOCKED_RAW, 0)"
+
+private const val NEEDED_FOR_ORACLE =
+    "(SELECT COALESCE(SUM(n.quantity), 0) FROM deck_cards n WHERE n.oracleId = dc.oracleId AND n.board != 'maybe')"
+
+private const val DECK_LINE_COLUMNS =
+    "cards.*, dc.quantity AS quantity, $OWNED_FOR_ORACLE AS owned, dc.board AS board, $NEEDED_FOR_ORACLE AS needed " +
+        "FROM deck_cards dc JOIN cards ON cards.id = COALESCE(" +
+        "(SELECT e.cardId FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId ORDER BY (e.quantity + e.foilQuantity) DESC LIMIT 1), " +
+        "dc.cardId)"
+
+data class DeckLineRow(
+    val deckId: Long,
+    @Embedded val line: DeckLine,
+)
 
 @Dao
 interface MtgDao {
@@ -135,6 +150,12 @@ interface MtgDao {
     @Query("UPDATE decks SET format = :format, updatedAt = :now WHERE id = :id")
     suspend fun setFormat(id: Long, format: String, now: Long)
 
+    @Query("UPDATE decks SET bracket = :bracket, updatedAt = :now WHERE id = :id")
+    suspend fun setBracket(id: Long, bracket: Int?, now: Long)
+
+    @Query("SELECT id FROM cards WHERE legalities = ''")
+    suspend fun staleCardIds(): List<String>
+
     @Upsert
     suspend fun upsertDeck(deck: DeckEntity)
 
@@ -181,44 +202,37 @@ interface MtgDao {
     suspend fun deckByUid(uid: String): DeckEntity?
 
     @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
-    fun deckCardFlow(deckId: Long, oracleId: String): Flow<DeckCardEntity?>
+    fun deckCardsFlow(deckId: Long, oracleId: String): Flow<List<DeckCardEntity>>
+
+    @Query("SELECT * FROM deck_cards WHERE deckId = :deckId")
+    suspend fun deckCardsOf(deckId: Long): List<DeckCardEntity>
+
+    @Query("SELECT * FROM decks ORDER BY name COLLATE NOCASE")
+    fun decksFlow(): Flow<List<DeckEntity>>
 
     @Query("SELECT id FROM cards")
     suspend fun allCardIds(): List<String>
 
-    @Query(
-        "SELECT d.id AS id, d.name AS name, d.format AS format, " +
-            "(SELECT c.colorIdentity FROM cards c WHERE c.oracleId = d.commander1 LIMIT 1) AS c1, " +
-            "(SELECT c.colorIdentity FROM cards c WHERE c.oracleId = d.commander2 LIMIT 1) AS c2, " +
-            "COALESCE((SELECT SUM(dc.quantity) FROM deck_cards dc WHERE dc.deckId = d.id), 0) AS total, " +
-            "COALESCE((SELECT SUM(MAX(dc.quantity - $OWNED_FOR_ORACLE, 0)) FROM deck_cards dc WHERE dc.deckId = d.id), 0) AS missing " +
-            "FROM decks d ORDER BY d.name COLLATE NOCASE"
-    )
-    fun deckSummaries(): Flow<List<DeckSummary>>
+    @Query("SELECT dc.deckId AS deckId, $DECK_LINE_COLUMNS")
+    fun allDeckLines(): Flow<List<DeckLineRow>>
 
-    @Query(
-        "SELECT cards.*, dc.quantity AS quantity, $OWNED_FOR_ORACLE AS owned " +
-            "FROM deck_cards dc JOIN cards ON cards.id = COALESCE(" +
-            "(SELECT e.cardId FROM entries e JOIN cards c ON c.id = e.cardId WHERE c.oracleId = dc.oracleId ORDER BY (e.quantity + e.foilQuantity) DESC LIMIT 1), " +
-            "dc.cardId) WHERE dc.deckId = :deckId " +
-            "ORDER BY cards.cmc, cards.name"
-    )
+    @Query("SELECT $DECK_LINE_COLUMNS WHERE dc.deckId = :deckId ORDER BY cards.cmc, cards.name")
     fun deckLines(deckId: Long): Flow<List<DeckLine>>
 
-    @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
-    suspend fun deckCard(deckId: Long, oracleId: String): DeckCardEntity?
+    @Query("SELECT * FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId AND board = :board")
+    suspend fun deckCard(deckId: Long, oracleId: String, board: String): DeckCardEntity?
 
     @Upsert
     suspend fun upsertDeckCard(card: DeckCardEntity)
 
-    @Query("DELETE FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId")
-    suspend fun deleteDeckCard(deckId: Long, oracleId: String)
+    @Query("DELETE FROM deck_cards WHERE deckId = :deckId AND oracleId = :oracleId AND board = :board")
+    suspend fun deleteDeckCard(deckId: Long, oracleId: String, board: String)
 
     @Query("SELECT DISTINCT cardId FROM deck_cards")
     suspend fun deckCardIds(): List<String>
 
     @Query(
-        "SELECT d.id AS id, d.name AS name, dc.quantity AS quantity FROM deck_cards dc " +
+        "SELECT d.id AS id, d.name AS name, dc.quantity AS quantity, dc.board AS board FROM deck_cards dc " +
             "JOIN decks d ON d.id = dc.deckId WHERE dc.oracleId = :oracleId ORDER BY d.name COLLATE NOCASE"
     )
     fun decksWithCard(oracleId: String): Flow<List<DeckUse>>

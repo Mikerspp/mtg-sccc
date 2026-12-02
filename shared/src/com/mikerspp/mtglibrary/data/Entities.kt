@@ -9,6 +9,10 @@ import java.util.UUID
 const val FORMAT_NORMAL = "normal"
 const val FORMAT_COMMANDER = "commander"
 
+const val BOARD_MAIN = "main"
+const val BOARD_SIDE = "side"
+const val BOARD_MAYBE = "maybe"
+
 @Entity(tableName = "cards", indices = [Index("oracleId"), Index("name")])
 data class CardEntity(
     @PrimaryKey val id: String,
@@ -29,6 +33,11 @@ data class CardEntity(
     val priceEurFoil: Double?,
     val releasedAt: String,
     val updatedAt: Long,
+    val legalities: String = "",
+    val backImage: String? = null,
+    val oracleText: String = "",
+    val keywords: String = "",
+    val edhrecRank: Int? = null,
     val priceUsd: Double? = null,
     val priceUsdFoil: Double? = null,
 )
@@ -55,17 +64,19 @@ data class DeckEntity(
     val commander2: String? = null,
     val uid: String = UUID.randomUUID().toString(),
     val updatedAt: Long = 0,
+    val bracket: Int? = null,
 )
 
 val DeckEntity.isCommander: Boolean get() = format == FORMAT_COMMANDER
 
-@Entity(tableName = "deck_cards", primaryKeys = ["deckId", "oracleId"])
+@Entity(tableName = "deck_cards", primaryKeys = ["deckId", "oracleId", "board"])
 data class DeckCardEntity(
     val deckId: Long,
     val oracleId: String,
     val cardId: String,
     val quantity: Int,
     val updatedAt: Long = 0,
+    val board: String = BOARD_MAIN,
 )
 
 @Entity(tableName = "tombstones", primaryKeys = ["kind", "itemKey"])
@@ -95,6 +106,8 @@ data class DeckLine(
     @Embedded val card: CardEntity,
     val quantity: Int,
     val owned: Int,
+    val board: String = BOARD_MAIN,
+    val needed: Int = 0,
 )
 
 data class DeckSummary(
@@ -103,10 +116,10 @@ data class DeckSummary(
     val total: Int,
     val missing: Int,
     val format: String,
-    val c1: String?,
-    val c2: String?,
+    val identity: String,
+    val shared: Int,
 )
 
 val DeckSummary.isCommander: Boolean get() = format == FORMAT_COMMANDER
 
-data class DeckUse(val id: Long, val name: String, val quantity: Int)
+data class DeckUse(val id: Long, val name: String, val quantity: Int, val board: String = BOARD_MAIN)

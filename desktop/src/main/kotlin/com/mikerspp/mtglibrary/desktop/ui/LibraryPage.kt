@@ -76,7 +76,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.mikerspp.mtglibrary.data.Role
+import com.mikerspp.mtglibrary.data.TagRole
 import com.mikerspp.mtglibrary.data.roleCounts
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.CardItem
@@ -344,8 +344,8 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
         val candidates = remember(chosen) {
             chosen.mapNotNull { repo.lib.value.cards[it] }.filter { canBeCommander(it) }.distinctBy { it.oracleId }
         }
-        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, commander, commanders ->
-            val uid = repo.createDeckWith(name, commander, chosen, commanders)
+        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, format, commanders ->
+            val uid = repo.createDeckWith(name, format, chosen, commanders)
             makeDeck = false
             selection = emptySet()
             onOpenDeck(uid)
@@ -381,7 +381,7 @@ private fun FilterPanel(
     f: Filters,
     sets: List<Pair<String, String>>,
     subtypes: List<Pair<String, Int>>,
-    roleCounts: Map<Role, Int>,
+    roleCounts: Map<TagRole, Int>,
     roleStatus: String?,
     onChange: (Filters) -> Unit,
 ) {

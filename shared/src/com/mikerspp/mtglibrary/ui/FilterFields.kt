@@ -27,7 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mikerspp.mtglibrary.data.CARD_TYPES
 import com.mikerspp.mtglibrary.data.Filters
-import com.mikerspp.mtglibrary.data.Role
+import com.mikerspp.mtglibrary.data.TagRole
 
 private val COLOR_CHIPS = listOf('W' to "White", 'U' to "Blue", 'B' to "Black", 'R' to "Red", 'G' to "Green", 'C' to "Colorless")
 
@@ -36,7 +36,7 @@ fun FilterFields(
     f: Filters,
     sets: List<Pair<String, String>>,
     subtypes: List<Pair<String, Int>>,
-    roleCounts: Map<Role, Int>?,
+    roleCounts: Map<TagRole, Int>?,
     roleStatus: String?,
     onChange: (Filters) -> Unit,
 ) {
@@ -75,9 +75,9 @@ fun FilterFields(
         }
     }
     if (roleCounts != null) {
-        FilterLabel("Role")
+        FilterLabel("TagRole")
         FlowRow(horizontalArrangement = gap) {
-            Role.entries.forEach { r ->
+            TagRole.entries.forEach { r ->
                 FilterChip(
                     selected = r in f.roles,
                     onClick = { onChange(f.copy(roles = f.roles.toggle(r))) },

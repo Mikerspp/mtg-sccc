@@ -11,7 +11,7 @@ import com.mikerspp.mtglibrary.data.EntryEntity
 import com.mikerspp.mtglibrary.data.Filters
 import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.Prices
-import com.mikerspp.mtglibrary.data.Role
+import com.mikerspp.mtglibrary.data.TagRole
 import com.mikerspp.mtglibrary.data.roleCounts
 import com.mikerspp.mtglibrary.data.applyFilters
 import com.mikerspp.mtglibrary.data.setsOf
@@ -39,7 +39,7 @@ data class CollectionUi(
     val value: Double = 0.0,
     val sets: List<Pair<String, String>> = emptyList(),
     val subtypes: List<Pair<String, Int>> = emptyList(),
-    val roleCounts: Map<Role, Int> = emptyMap(),
+    val roleCounts: Map<TagRole, Int> = emptyMap(),
     val totalCopies: Int = 0,
     val loaded: Boolean = false,
 )
@@ -95,8 +95,8 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         }
     }
 
-    fun makeDeck(name: String, commander: Boolean, ids: Set<String>, commanders: List<String>, onDone: (Long) -> Unit) {
-        viewModelScope.launch { onDone(repo.createDeckWith(name, commander, ids, commanders)) }
+    fun makeDeck(name: String, format: String, ids: Set<String>, commanders: List<String>, onDone: (Long) -> Unit) {
+        viewModelScope.launch { onDone(repo.createDeckWith(name, format, ids, commanders)) }
     }
 
     fun refreshPrices() = runBusy("Updating prices…") {

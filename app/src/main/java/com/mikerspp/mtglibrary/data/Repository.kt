@@ -12,12 +12,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import com.mikerspp.mtglibrary.trade.BinderEntity
+import com.mikerspp.mtglibrary.trade.StagedCardEntity
+import com.mikerspp.mtglibrary.trade.StagedEntity
 import com.mikerspp.mtglibrary.trade.TradeEntity
 import com.mikerspp.mtglibrary.trade.TradeLineEntity
 import com.mikerspp.mtglibrary.trade.WantEntity
 import org.json.JSONObject
+
+private val SCAN_LANGS = listOf("pt", "de")
 
 class Repository(private val db: AppDatabase, private val api: Scryfall) {
     private val dao = db.dao()
@@ -73,17 +78,18 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     private suspend fun putDeckCard(dc: DeckCardEntity) {
         dao.upsertDeckCard(dc.copy(updatedAt = now()))
-        deckUid(dc.deckId)?.let { dao.clearTombstone(Kinds.DECK_CARD, deckCardKey(it, dc.oracleId)) }
+        deckUid(dc.deckId)?.let { dao.clearTombstone(Kinds.DECK_CARD, deckCardKey(it, dc.oracleId, dc.board)) }
         touched()
     }
 
-    private suspend fun dropDeckCard(deckId: Long, oracleId: String) {
-        dao.deleteDeckCard(deckId, oracleId)
-        deckUid(deckId)?.let { stone(Kinds.DECK_CARD, deckCardKey(it, oracleId)) }
+    private suspend fun dropDeckCard(deckId: Long, oracleId: String, board: String) {
+        dao.deleteDeckCard(deckId, oracleId, board)
+        deckUid(deckId)?.let { stone(Kinds.DECK_CARD, deckCardKey(it, oracleId, board)) }
     }
 
     val owned: Flow<List<OwnedCard>> = dao.owned()
 
+    suspend fun ownedNow(): List<OwnedCard> = dao.ownedList()
     val roles: Flow<Map<String, Int>> = dao.roles().map { list -> list.associate { it.oracleId to it.roles } }
     val roleStatus = MutableStateFlow<String?>(null)
     private val roleLock = Mutex()
@@ -109,12 +115,42 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     fun entryFlow(id: String) = dao.entryFlow(id)
     fun ownedCount(oracleId: String) = dao.ownedCount(oracleId)
     fun decksWithCard(oracleId: String) = dao.decksWithCard(oracleId)
-    fun deckSummaries() = dao.deckSummaries()
     fun deckFlow(id: Long) = dao.deckFlow(id)
     fun deckLines(id: Long) = dao.deckLines(id)
-    fun deckCardFlow(deckId: Long, oracleId: String) = dao.deckCardFlow(deckId, oracleId)
+    fun deckCardsFlow(deckId: Long, oracleId: String) = dao.deckCardsFlow(deckId, oracleId)
+
+    fun deckSummaries(): Flow<List<DeckSummary>> = combine(dao.decksFlow(), dao.allDeckLines()) { decks, rows ->
+        val byDeck = rows.groupBy({ it.deckId }, { it.line })
+        decks.map { d ->
+            val r = DeckReport(byDeck[d.id].orEmpty(), d.format, d.commander1, d.commander2)
+            DeckSummary(d.id, d.name, r.total, r.missing, d.format, r.identity, r.shared)
+        }
+    }
 
     suspend fun autocomplete(query: String) = api.autocomplete(query)
+    suspend fun searchCards(query: String) = api.search(query)
+
+    suspend fun commanderSuggestions(query: String): List<String> {
+        val local = dao.ownedList().map { it.card }
+            .filter { c ->
+                val front = c.typeLine.substringBefore("//")
+                c.name.contains(query, ignoreCase = true) && front.contains("Legendary") && front.contains("Creature")
+            }
+            .map { it.name }
+        val remote = try {
+            api.search("is:commander game:paper $query").map { it.name }
+        } catch (e: java.io.IOException) {
+            emptyList()
+        }
+        return (local + remote).distinct()
+    }
+
+    suspend fun refreshCards(ids: Collection<String>) {
+        ids.distinct().chunked(75).forEach { chunk ->
+            dao.upsertCards(api.collection(chunk.map { JSONObject().put("id", it) }))
+        }
+        touched()
+    }
     suspend fun prints(oracleId: String) = api.prints(oracleId)
     suspend fun cacheCard(card: CardEntity) = dao.upsertCard(card)
 
@@ -134,19 +170,52 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         return card
     }
 
-    suspend fun lookupScan(name: String, set: String?, number: String?): Pair<CardEntity, Boolean>? {
+    suspend fun lookupScan(name: String, set: String?, number: String?, lang: String?): Pair<CardEntity, Boolean>? {
+        val foreign = lang != null && lang != "en"
         if (set != null && number != null) {
             val exact = try {
                 api.printing(set, number)
             } catch (e: java.io.IOException) {
                 null
             }
-            if (exact != null && similarity(exact.name.substringBefore(" // "), name) >= 0.6) {
+            if (exact != null &&
+                (similarity(exact.name.substringBefore(" // "), name) >= 0.6 || foreign && printedMatches(set, number, lang!!, name))
+            ) {
                 dao.upsertCard(exact)
                 return exact to true
             }
         }
-        return lookupByName(name)?.let { it to false }
+        if (foreign) foreignLookup(name, lang!!)?.let { return it to false }
+        lookupByName(name)?.let { return it to false }
+        if (lang == null) {
+            for (l in SCAN_LANGS) foreignLookup(name, l)?.let { return it to false }
+        }
+        return null
+    }
+
+    private suspend fun printedMatches(set: String, number: String, lang: String, name: String): Boolean {
+        val printed = try {
+            api.printedName(set, number, lang)
+        } catch (e: java.io.IOException) {
+            null
+        }
+        return printed != null && similarity(printed, name) >= 0.6
+    }
+
+    private suspend fun foreignLookup(name: String, lang: String): CardEntity? {
+        val found = try {
+            api.foreignNamed(name, lang)
+        } catch (e: java.io.IOException) {
+            null
+        } ?: return null
+        dao.ownedByOracle(found.oracleId)?.let { return it }
+        val english = try {
+            api.printing(found.setCode, found.collectorNumber)?.takeIf { it.oracleId == found.oracleId }
+        } catch (e: java.io.IOException) {
+            null
+        } ?: api.named(found.name) ?: return null
+        dao.upsertCard(english)
+        return english
     }
 
     suspend fun refreshAllCards() {
@@ -196,22 +265,29 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         if (q != current) add(cardId, q - current, foil = foil)
     }
 
-    suspend fun changePrinting(fromId: String, to: CardEntity) = db.withTransaction {
+    suspend fun changePrinting(fromId: String, to: CardEntity, normal: Int? = null, foil: Int? = null) = db.withTransaction {
         dao.upsertCard(to)
         val from = dao.entry(fromId) ?: return@withTransaction
         if (fromId == to.id) {
             putEntry(from.copy(printingChosen = true))
             return@withTransaction
         }
+        val n = (normal ?: from.quantity).coerceIn(0, from.quantity)
+        val f = (foil ?: from.foilQuantity).coerceIn(0, from.foilQuantity)
+        if (n + f == 0) return@withTransaction
         val existing = dao.entry(to.id)
-        dropEntry(fromId)
+        if (n == from.quantity && f == from.foilQuantity) {
+            dropEntry(fromId)
+        } else {
+            putEntry(from.copy(quantity = from.quantity - n, foilQuantity = from.foilQuantity - f))
+        }
         putEntry(
             EntryEntity(
                 cardId = to.id,
-                quantity = from.quantity + (existing?.quantity ?: 0),
+                quantity = n + (existing?.quantity ?: 0),
                 printingChosen = true,
-                addedAt = from.addedAt,
-                foilQuantity = from.foilQuantity + (existing?.foilQuantity ?: 0),
+                addedAt = existing?.addedAt ?: from.addedAt,
+                foilQuantity = f + (existing?.foilQuantity ?: 0),
             )
         )
     }
@@ -254,22 +330,45 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         }
     }
 
-    suspend fun createDeck(name: String, commander: Boolean = false): Long {
-        val id = dao.insertDeck(
-            DeckEntity(
-                name = name,
-                createdAt = now(),
-                format = if (commander) FORMAT_COMMANDER else FORMAT_NORMAL,
-                updatedAt = now(),
-            )
-        )
+    suspend fun createDeck(name: String, format: String = FORMAT_NORMAL): Long {
+        val id = dao.insertDeck(DeckEntity(name = name, createdAt = now(), format = format, updatedAt = now()))
         touched()
         return id
     }
 
-    suspend fun setCommanderFormat(id: Long, commander: Boolean) {
-        dao.setFormat(id, if (commander) FORMAT_COMMANDER else FORMAT_NORMAL, now())
+    suspend fun createDeckNamed(name: String, format: String, commanders: List<String>): Long {
+        val cards = commanders.take(2).mapNotNull { lookupByName(it) }
+        return db.withTransaction {
+            val id = createDeck(name, format)
+            cards.forEach {
+                addToDeck(id, it)
+                setCommander(id, it.oracleId, true)
+            }
+            id
+        }
+    }
+
+    suspend fun duplicateDeck(id: Long): Long? = db.withTransaction {
+        val d = dao.deck(id) ?: return@withTransaction null
+        val copy = createDeck("${d.name} (copy)", d.format)
+        dao.setCommanders(copy, d.commander1, d.commander2, now())
+        dao.setBracket(copy, d.bracket, now())
+        dao.deckCardsOf(id).forEach { putDeckCard(it.copy(deckId = copy)) }
+        copy
+    }
+
+    suspend fun setFormat(id: Long, format: String) {
+        dao.setFormat(id, format, now())
         touched()
+    }
+
+    suspend fun setBracket(id: Long, bracket: Int?) {
+        dao.setBracket(id, bracket, now())
+        touched()
+    }
+
+    suspend fun refreshStale() {
+        refreshCards(dao.staleCardIds())
     }
 
     suspend fun setCommander(deckId: Long, oracleId: String, on: Boolean) = db.withTransaction {
@@ -307,26 +406,27 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         if (uid != null) stone(Kinds.DECK, uid)
     }
 
-    suspend fun addToDeck(deckId: Long, card: CardEntity, n: Int = 1): Int = db.withTransaction {
-        val dc = dao.deckCard(deckId, card.oracleId)
+    suspend fun addToDeck(deckId: Long, card: CardEntity, n: Int = 1, board: String = BOARD_MAIN): Int = db.withTransaction {
+        if (dao.cardsByIds(listOf(card.id)).isEmpty()) dao.upsertCard(card)
+        val dc = dao.deckCard(deckId, card.oracleId, board)
         val q = (dc?.quantity ?: 0) + n
         if (q <= 0) {
-            if (dc != null) dropDeckCard(deckId, card.oracleId)
-            dao.deck(deckId)?.let { dropCommander(it, card.oracleId) }
+            if (dc != null) dropDeckCard(deckId, card.oracleId, board)
+            if (board == BOARD_MAIN) dao.deck(deckId)?.let { dropCommander(it, card.oracleId) }
         } else {
-            putDeckCard(DeckCardEntity(deckId, card.oracleId, dc?.cardId ?: card.id, q))
+            putDeckCard(DeckCardEntity(deckId, card.oracleId, dc?.cardId ?: card.id, q, board = board))
         }
         maxOf(q, 0)
     }
 
     suspend fun ownedCopies(oracleId: String): Int = dao.ownedCountNow(oracleId)
 
-    suspend fun setDeckQuantity(deckId: Long, oracleId: String, cardId: String, q: Int) = db.withTransaction {
+    suspend fun setDeckQuantity(deckId: Long, oracleId: String, cardId: String, q: Int, board: String = BOARD_MAIN) = db.withTransaction {
         if (q <= 0) {
-            dropDeckCard(deckId, oracleId)
-            dao.deck(deckId)?.let { dropCommander(it, oracleId) }
+            dropDeckCard(deckId, oracleId, board)
+            if (board == BOARD_MAIN) dao.deck(deckId)?.let { dropCommander(it, oracleId) }
         } else {
-            putDeckCard(DeckCardEntity(deckId, oracleId, cardId, q))
+            putDeckCard(DeckCardEntity(deckId, oracleId, cardId, q, board = board))
         }
     }
 
@@ -342,42 +442,12 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         val lines = withContext(Dispatchers.IO) {
             resolver.openInputStream(uri)?.bufferedReader()?.use { it.readLines() } ?: error("Cannot read file")
         }
-        val rows = parseImport(lines)
-        var ok = 0
-        var failed = 0
-        rows.chunked(75).forEach { chunk ->
-            val identifiers = chunk.map { r ->
-                when {
-                    r.id != null -> JSONObject().put("id", r.id)
-                    r.set != null && r.number != null -> JSONObject().put("set", r.set).put("collector_number", r.number)
-                    else -> JSONObject().put("name", r.name).also { o -> if (r.set != null) o.put("set", r.set) }
-                }
-            }
-            val cards = api.collection(identifiers)
-            dao.upsertCards(cards)
-            val byId = cards.associateBy { it.id }
-            val bySetNumber = cards.associateBy { "${it.setCode}|${it.collectorNumber}".lowercase() }
-            val byName = HashMap<String, CardEntity>()
-            cards.forEach {
-                byName[it.name.lowercase()] = it
-                byName[it.name.substringBefore(" // ").lowercase()] = it
-            }
-            for (r in chunk) {
-                val card = when {
-                    r.id != null -> byId[r.id]
-                    r.set != null && r.number != null -> bySetNumber["${r.set}|${r.number}".lowercase()]
-                    else -> byName[r.name.orEmpty().lowercase()]
-                }
-                if (card == null) {
-                    failed++
-                } else {
-                    add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil)
-                    ok++
-                }
-            }
-        }
-        return ok to failed
+        val (found, failed) = resolveRows(lines)
+        found.forEach { (r, card) -> add(card.id, r.quantity, chosen = r.id != null || r.number != null, foil = r.foil) }
+        return found.size to failed
     }
+
+    suspend fun resolveRows(lines: List<String>) = api.resolve(parseImport(lines)) { dao.upsertCards(it) }
 
     suspend fun snapshot(): SyncState {
         val decks = dao.allDecks()
@@ -388,10 +458,10 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 SyncEntry(it.cardId, it.quantity, it.foilQuantity, it.printingChosen, it.addedAt, it.updatedAt)
             },
             decks = decks.map {
-                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt)
+                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt, it.bracket)
             },
             deckCards = dao.allDeckCards().mapNotNull { dc ->
-                uidById[dc.deckId]?.let { SyncDeckCard(it, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt) }
+                uidById[dc.deckId]?.let { SyncDeckCard(it, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt, dc.board) }
             },
             tombstones = dao.tombstones().map { Tombstone(it.kind, it.itemKey, it.deletedAt) },
         )
@@ -428,6 +498,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                         commander2 = d.commander2,
                         uid = d.uid,
                         updatedAt = d.updatedAt,
+                        bracket = d.bracket,
                     )
                 )
             } else {
@@ -439,6 +510,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                         commander1 = d.commander1,
                         commander2 = d.commander2,
                         updatedAt = d.updatedAt,
+                        bracket = d.bracket,
                     )
                 )
                 idByUid[d.uid] = existing.id
@@ -449,11 +521,11 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         val liveDeckCards = merged.deckCards.map { it.key }.toSet()
         dao.allDeckCards().forEach { dc ->
             val uid = uidById[dc.deckId]
-            if (uid == null || deckCardKey(uid, dc.oracleId) !in liveDeckCards) dao.deleteDeckCard(dc.deckId, dc.oracleId)
+            if (uid == null || deckCardKey(uid, dc.oracleId, dc.board) !in liveDeckCards) dao.deleteDeckCard(dc.deckId, dc.oracleId, dc.board)
         }
         merged.deckCards.forEach { dc ->
             val id = idByUid[dc.deckUid] ?: return@forEach
-            dao.upsertDeckCard(DeckCardEntity(id, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt))
+            dao.upsertDeckCard(DeckCardEntity(id, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt, dc.board))
         }
 
         dao.clearTombstones()
@@ -482,9 +554,9 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         cards.size
     }
 
-    suspend fun createDeckWith(name: String, commander: Boolean, ids: Collection<String>, commanders: List<String>): Long =
+    suspend fun createDeckWith(name: String, format: String, ids: Collection<String>, commanders: List<String>): Long =
         db.withTransaction {
-            val id = createDeck(name, commander)
+            val id = createDeck(name, format)
             addCardsToDeck(id, ids)
             commanders.take(2).forEach { setCommander(id, it, true) }
             id
@@ -492,12 +564,12 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     suspend fun importDeck(plan: ImportPlan, own: Boolean): Long = db.withTransaction {
         dao.upsertCards(plan.lines.map { it.card }.distinctBy { it.id })
-        val id = createDeck(plan.name.ifBlank { "Imported deck" }, plan.commanderDeck)
-        plan.lines.groupBy { it.card.oracleId }.forEach { (_, group) ->
-            addToDeck(id, group.first().card, group.sumOf { it.quantity })
+        val id = createDeck(plan.name.ifBlank { "Imported deck" }, plan.format)
+        plan.lines.groupBy { it.card.oracleId to it.board }.forEach { (key, group) ->
+            addToDeck(id, group.first().card, group.sumOf { it.quantity }, key.second)
         }
         if (plan.commanderDeck) plan.commanders.forEach { setCommander(id, it, true) }
-        if (own) plan.lines.forEach { add(it.card.id, it.quantity, chosen = it.exact, foil = it.foil) }
+        if (own) plan.lines.filter { it.board != BOARD_MAYBE }.forEach { add(it.card.id, it.quantity, chosen = it.exact, foil = it.foil) }
         id
     }
 
@@ -508,7 +580,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         val uidById = decks.associate { it.id to it.uid }
         val entries = dao.entriesSince(since)
         val deckCards = dao.deckCardsSince(since).mapNotNull { dc ->
-            uidById[dc.deckId]?.let { SyncDeckCard(it, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt) }
+            uidById[dc.deckId]?.let { SyncDeckCard(it, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt, dc.board) }
         }
         val referenced = deckCards.map { it.deckUid }.toSet()
         val binder = tdao.binderSince(since).map { SyncBinder(it.cardId, it.quantity, it.foilQuantity, it.updatedAt) }
@@ -519,21 +591,28 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 tdao.lines(t.id).map { SyncTradeLine(it.cardId, it.foil, it.outgoing, it.quantity) },
             )
         }
+        val staged = tdao.stagedSince(since).map { st ->
+            SyncStaged(
+                st.id, st.name, st.createdAt, st.updatedAt,
+                tdao.stagedCardsOf(st.id).map { StagedCard(it.cardId, it.quantity, it.foilQuantity) },
+            )
+        }
         val ids = (
             entries.map { it.cardId } + deckCards.map { it.cardId } + binder.map { it.cardId } + wants.map { it.cardId } +
-                trades.flatMap { t -> t.lines.map { it.cardId } }
+                trades.flatMap { t -> t.lines.map { it.cardId } } + staged.flatMap { st -> st.cards.map { it.cardId } }
             ).distinct()
         return SyncState(
             prices = dao.pricesSince(since).map { it.toPoint() },
             binder = binder,
             wants = wants,
             trades = trades,
+            staged = staged,
             cards = ids.chunked(500).flatMap { dao.cardsByIds(it) },
             entries = entries.map {
                 SyncEntry(it.cardId, it.quantity, it.foilQuantity, it.printingChosen, it.addedAt, it.updatedAt)
             },
             decks = decks.filter { it.updatedAt > since || it.uid in referenced }.map {
-                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt)
+                SyncDeck(it.uid, it.name, it.createdAt, it.format, it.commander1, it.commander2, it.updatedAt, it.bracket)
             },
             deckCards = deckCards,
             tombstones = dao.tombstonesSince(since).map { Tombstone(it.kind, it.itemKey, it.deletedAt) },
@@ -563,6 +642,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                             commander2 = d.commander2,
                             uid = d.uid,
                             updatedAt = d.updatedAt,
+                            bracket = d.bracket,
                         )
                     )
                 } else {
@@ -574,6 +654,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                             commander1 = d.commander1,
                             commander2 = d.commander2,
                             updatedAt = d.updatedAt,
+                            bracket = d.bracket,
                         )
                     )
                 }
@@ -591,9 +672,9 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         }
         remote.deckCards.forEach { dc ->
             val deck = dao.deckByUid(dc.deckUid) ?: return@forEach
-            val local = dao.deckCard(deck.id, dc.oracleId)
+            val local = dao.deckCard(deck.id, dc.oracleId, dc.board)
             if (dc.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.DECK_CARD, dc.key))) {
-                dao.upsertDeckCard(DeckCardEntity(deck.id, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt))
+                dao.upsertDeckCard(DeckCardEntity(deck.id, dc.oracleId, dc.cardId, dc.quantity, dc.updatedAt, dc.board))
                 dao.clearTombstone(Kinds.DECK_CARD, dc.key)
                 changed++
             }
@@ -627,9 +708,28 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 changed++
             }
         }
+        remote.staged.forEach { st ->
+            val local = tdao.staged(st.id)
+            if (st.updatedAt > maxOf(local?.updatedAt ?: -1L, stoneTime(Kinds.STAGED, st.id))) {
+                tdao.putStaged(StagedEntity(st.id, st.name, st.createdAt, st.updatedAt))
+                tdao.clearStagedCards(st.id)
+                tdao.putStagedCards(st.cards.map { StagedCardEntity(st.id, it.cardId, it.quantity, it.foilQuantity) })
+                dao.clearTombstone(Kinds.STAGED, st.id)
+                changed++
+            }
+        }
         remote.tombstones.forEach { t ->
             if (t.deletedAt <= stoneTime(t.kind, t.key)) return@forEach
             when (t.kind) {
+                Kinds.STAGED -> {
+                    val local = tdao.staged(t.key)
+                    if (local != null && t.deletedAt < local.updatedAt) return@forEach
+                    if (local != null) {
+                        tdao.clearStagedCards(t.key)
+                        tdao.dropStaged(t.key)
+                        changed++
+                    }
+                }
                 Kinds.BINDER -> {
                     val local = tdao.binder(t.key)
                     if (local != null && t.deletedAt < local.updatedAt) return@forEach
@@ -664,12 +764,12 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                     }
                 }
                 Kinds.DECK_CARD -> {
-                    val deck = dao.deckByUid(t.key.substringBefore("|"))
-                    val oracle = t.key.substringAfter("|")
-                    val local = deck?.let { dao.deckCard(it.id, oracle) }
+                    val ref = parseDeckCardKey(t.key)
+                    val deck = dao.deckByUid(ref.deckUid)
+                    val local = deck?.let { dao.deckCard(it.id, ref.oracleId, ref.board) }
                     if (local != null && t.deletedAt < local.updatedAt) return@forEach
                     if (deck != null && local != null) {
-                        dao.deleteDeckCard(deck.id, oracle)
+                        dao.deleteDeckCard(deck.id, ref.oracleId, ref.board)
                         changed++
                     }
                 }

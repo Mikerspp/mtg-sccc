@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +70,7 @@ import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
 import com.mikerspp.mtglibrary.data.STATUS_DONE
 import com.mikerspp.mtglibrary.data.STATUS_PENDING
+import com.mikerspp.mtglibrary.appScope
 import com.mikerspp.mtglibrary.tradeLink
 import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
@@ -79,8 +82,11 @@ import com.mikerspp.mtglibrary.ui.FOIL_GOLD
 import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.SwipeToDelete
 import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.ui.euro
 import com.mikerspp.mtglibrary.data.price
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -90,7 +96,7 @@ fun hasNearbyPermissions(context: Context): Boolean =
 fun shortDate(ms: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
 
 @Composable
-fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> Unit, onFriend: (String) -> Unit) {
+fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> Unit, onStaged: (String) -> Unit, onFriend: (String) -> Unit) {
     val context = LocalContext.current
     val link = context.tradeLink
     val store = context.tradeStore
@@ -160,13 +166,15 @@ fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> U
                 Tab(selected = tab == 3, onClick = { tab = 3 }, text = {
                     BadgedBox(badge = { if (pendingCount > 0) Badge { Text("$pendingCount") } }) { Text("Trades") }
                 })
+                Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text("Staged") })
             }
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     0 -> BinderTab(onCard)
                     1 -> WantsTab(onCard)
                     2 -> FriendsTab(enabled = granted && link.state == LinkState.READY, onLibrary = onFriend)
-                    else -> TradesTab(trades)
+                    3 -> TradesTab(trades)
+                    else -> StagedTab(onStaged)
                 }
             }
         }
@@ -286,6 +294,66 @@ private fun WantsTab(onCard: (String) -> Unit) {
 }
 
 @Composable
+private fun StagedTab(onOpen: (String) -> Unit) {
+    val context = LocalContext.current
+    val store = context.tradeStore
+    val list by store.stagedSummaries.collectAsStateWithLifecycle(emptyList())
+    var picked by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) picked = uri to fileName(context, uri)
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+            item {
+                Text(
+                    "Import a friend's CSV export to see their cards. Your library and binder stay as they are.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (store.stagedBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
+            store.stagedStatus?.let { item { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) } }
+            if (list.isEmpty()) item { Text("No staged binders yet. Tap Import CSV.", Modifier.padding(24.dp)) }
+            items(list, key = { it.id }) { st ->
+                ListItem(
+                    modifier = Modifier.clickable { onOpen(st.id) },
+                    headlineContent = { Text(st.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text("${st.copies} cards · ${euro(st.price)} · ${shortDate(st.updatedAt)}") },
+                )
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { importer.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) },
+            icon = { Icon(Icons.Default.Add, null) },
+            text = { Text("Import CSV") },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp),
+        )
+    }
+    picked?.let { (uri, name) ->
+        NameDialog(title = "Name this binder", initial = name, onDismiss = { picked = null }) { chosen ->
+            picked = null
+            store.importStaged(context.appScope, chosen) {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readLines() } ?: error("Cannot read file")
+                }
+            }
+        }
+    }
+}
+
+private fun fileName(context: Context, uri: Uri): String {
+    val raw = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+    return raw?.substringBeforeLast(".")?.takeIf { it.isNotBlank() } ?: "Friend's binder"
+}
+
+@Composable
 fun SimpleCardRow(card: CardEntity, trailing: String, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
@@ -325,7 +393,7 @@ private fun FriendsTab(enabled: Boolean, onLibrary: (String) -> Unit) {
                         Column {
                             Text("Last seen ${shortDate(f.lastSeen)}")
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Share my library", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text("Send them a copy of my library", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                                 Switch(checked = f.shareLibrary, onCheckedChange = { on -> scope.launch { store.setShare(f.id, on) } })
                             }
                             val lib = libraries[f.id]

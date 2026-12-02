@@ -72,11 +72,11 @@ object TradeCodec {
     }
 
     fun cardsJson(list: List<TradeCard>) = JSONArray(list.map {
-        JSONObject().put("card", SyncCodec.cardJson(it.card)).put("normal", it.normal).put("foil", it.foil)
+        JSONObject().put("card", SyncCodec.cardJson(it.card)).put("normal", it.normal).put("foil", it.foil).put("listed", it.listed)
     })
 
     fun readCards(o: JSONObject, key: String) = o.objects(key).map {
-        TradeCard(SyncCodec.cardFromJson(it.getJSONObject("card")), it.optInt("normal"), it.optInt("foil"))
+        TradeCard(SyncCodec.cardFromJson(it.getJSONObject("card")), it.optInt("normal"), it.optInt("foil"), it.optBoolean("listed", true))
     }
 
     private fun lines(list: List<TradeLine>) = JSONArray(list.map {

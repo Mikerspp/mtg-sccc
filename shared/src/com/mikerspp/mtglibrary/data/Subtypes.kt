@@ -22,3 +22,10 @@ fun subtypeCounts(cards: List<CardEntity>, types: Set<String>): List<Pair<String
         .eachCount()
         .toList()
         .sortedBy { it.first.lowercase() }
+
+private val NOT_CREATURE = setOf(
+    "Saga", "Aura", "Equipment", "Vehicle", "Class", "Case", "Room", "Shrine", "Background", "Curse", "Food", "Clue", "Treasure", "Blood",
+)
+
+fun creatureTypes(typeLine: String): Set<String> =
+    subtypes(typeLine, setOf("Creature")).filter { it !in NOT_CREATURE }.toSet()

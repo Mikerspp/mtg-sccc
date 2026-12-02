@@ -69,7 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.ui.FilterFields
 import com.mikerspp.mtglibrary.data.Filters
-import com.mikerspp.mtglibrary.data.Role
+import com.mikerspp.mtglibrary.data.TagRole
 import com.mikerspp.mtglibrary.data.Sort
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.syncClient
@@ -351,8 +351,8 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
         LaunchedEffect(chosen) {
             candidates = context.repo.cardsFor(chosen).filter { canBeCommander(it) }.distinctBy { it.oracleId }
         }
-        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, commander, commanders ->
-            vm.makeDeck(name, commander, chosen, commanders) { id ->
+        MakeDeckDialog(chosen.size, candidates, onDismiss = { makeDeck = false }) { name, format, commanders ->
+            vm.makeDeck(name, format, chosen, commanders) { id ->
                 makeDeck = false
                 selection = emptySet()
                 onDeck(id)
@@ -386,7 +386,7 @@ private fun FilterSheet(
     f: Filters,
     sets: List<Pair<String, String>>,
     subtypes: List<Pair<String, Int>>,
-    roleCounts: Map<Role, Int>,
+    roleCounts: Map<TagRole, Int>,
     onChange: (Filters) -> Unit,
     onDismiss: () -> Unit,
 ) {

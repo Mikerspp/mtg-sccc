@@ -33,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -54,14 +55,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.tradeLink
+import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
 import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.data.price
 
-private data class PickRow(val card: CardEntity, val foil: Boolean, val free: Int, val wanted: Boolean) {
+private data class PickRow(val card: CardEntity, val foil: Boolean, val free: Int, val wanted: Boolean, val listed: Boolean) {
     val key: String get() = lineKey(card.id, foil)
 }
 
@@ -72,11 +75,11 @@ private fun rows(cards: List<TradeCard>, wants: Set<String>, query: String): Lis
         .flatMap { c ->
             val wanted = c.card.oracleId in wants
             listOfNotNull(
-                if (c.normal > 0) PickRow(c.card, false, c.normal, wanted) else null,
-                if (c.foil > 0) PickRow(c.card, true, c.foil, wanted) else null,
+                if (c.normal > 0) PickRow(c.card, false, c.normal, wanted, c.listed) else null,
+                if (c.foil > 0) PickRow(c.card, true, c.foil, wanted, c.listed) else null,
             )
         }
-        .sortedWith(compareBy({ !it.wanted }, { it.card.name.lowercase() }, { it.foil }))
+        .sortedWith(compareBy({ !it.wanted }, { !it.listed }, { it.card.name.lowercase() }, { it.foil }))
 }
 
 @Composable
@@ -89,6 +92,8 @@ fun TradeSessionScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) { link.events.collect { snackbar.showSnackbar(it) } }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val store = LocalContext.current.tradeStore
+    val shareAll by store.shareLibrary.collectAsStateWithLifecycle()
     val connected = link.state == LinkState.CONNECTED
     val name = link.peer?.name ?: "Friend"
 
@@ -141,7 +146,25 @@ fun TradeSessionScreen(onBack: () -> Unit) {
                     wants = link.peerWants,
                     wantLabel = "On their wishlist",
                     picks = link.givePicks,
-                    empty = "Your binder is empty. Mark cards For trade in Library.",
+                    empty = if (shareAll) "Your library is empty." else "Your binder is empty. Mark cards For trade in Library.",
+                    header = {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Show my whole library")
+                                Text(
+                                    if (shareAll) "$name sees all your cards" else "$name sees your binder only",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = shareAll, onCheckedChange = { store.setShareLibrary(it) })
+                        }
+                    },
                 ) { card, foil, d -> link.pick(true, card, foil, d) }
                 else -> OfferSummary(name)
             }
@@ -156,11 +179,13 @@ private fun PickList(
     wantLabel: String,
     picks: Map<String, Int>,
     empty: String,
+    header: @Composable () -> Unit = {},
     onPick: (CardEntity, Boolean, Int) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     val list = remember(cards, wants, query) { rows(cards, wants, query) }
     Column(Modifier.fillMaxSize()) {
+        header()
         if (cards.isEmpty()) {
             Text(empty, Modifier.padding(24.dp))
             return@Column
@@ -201,6 +226,7 @@ private fun PickItem(r: PickRow, picked: Int, wantLabel: String, onPick: (CardEn
         supportingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (r.foil) Text("✦ foil · ", color = FOIL_GOLD)
+                if (!r.listed) Text("Library · ", color = MaterialTheme.colorScheme.secondary)
                 Text(
                     "${r.card.setCode.uppercase()} · ${r.free} free · ${format(r.card.price(r.foil))}",
                     maxLines = 1,

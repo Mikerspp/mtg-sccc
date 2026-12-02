@@ -57,10 +57,12 @@ import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.isDark
 import com.mikerspp.mtglibrary.ui.card.CardScreen
 import com.mikerspp.mtglibrary.ui.collection.CollectionScreen
+import com.mikerspp.mtglibrary.ui.decks.DashboardScreen
 import com.mikerspp.mtglibrary.ui.decks.DeckScreen
 import com.mikerspp.mtglibrary.ui.decks.DecksScreen
 import com.mikerspp.mtglibrary.ui.decks.ImportDeckScreen
 import com.mikerspp.mtglibrary.ui.scan.ScanScreen
+import com.mikerspp.mtglibrary.trade.StagedScreen
 import com.mikerspp.mtglibrary.trade.TradeScanScreen
 import com.mikerspp.mtglibrary.trade.TradeScreen
 import com.mikerspp.mtglibrary.trade.TradeSessionScreen
@@ -114,6 +116,11 @@ private fun AppNav() {
             } catch (e: Exception) {
                 Unit
             }
+        }
+        try {
+            context.repo.refreshStale()
+        } catch (e: Exception) {
+            Unit
         }
     }
     LaunchedEffect(Unit) {
@@ -207,7 +214,15 @@ private fun AppNav() {
                     onSession = { nav.navigate("trade/session") { launchSingleTop = true } },
                     onScan = { nav.navigate("trade/scan") },
                     onCard = { nav.navigate("card/$it") },
+                    onStaged = { nav.navigate("trade/staged/$it") },
                     onFriend = { nav.navigate("friend/$it") },
+                )
+            }
+            composable("trade/staged/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                StagedScreen(
+                    id = e.arguments?.getString("id").orEmpty(),
+                    onBack = { nav.popBackStack() },
+                    onCard = { nav.navigate("card/$it") },
                 )
             }
             composable("friend/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
@@ -255,7 +270,15 @@ private fun AppNav() {
                     onBack = { nav.popBackStack() },
                     onCard = { nav.navigate("card/$it?deck=${e.arguments?.getLong("id") ?: 0L}") },
                     onScan = { nav.navigate("scan/${e.arguments?.getLong("id") ?: 0L}") },
+                    onDeck = { id ->
+                        nav.popBackStack()
+                        nav.navigate("deck/$id")
+                    },
+                    onDashboard = { nav.navigate("dashboard/${e.arguments?.getLong("id") ?: 0L}") },
                 )
+            }
+            composable("dashboard/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
+                DashboardScreen(deckId = e.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
             }
         }
     }

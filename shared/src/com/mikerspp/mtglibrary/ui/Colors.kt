@@ -28,3 +28,5 @@ fun colorBrush(colors: String, alpha: Float): Brush {
 val LocalHiResImages = staticCompositionLocalOf { false }
 
 fun largeImage(url: String?): String? = url?.replace("/normal/", "/large/")
+
+fun euro(value: Double?): String = com.mikerspp.mtglibrary.data.format(value, com.mikerspp.mtglibrary.data.Money.EUR)

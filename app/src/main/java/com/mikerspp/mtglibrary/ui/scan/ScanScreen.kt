@@ -72,6 +72,8 @@ import com.mikerspp.mtglibrary.ui.NewDeckDialog
 import com.mikerspp.mtglibrary.ui.appViewModel
 import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.ui.card.PrintsSheet
+import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.launch
 
 @Composable
@@ -191,12 +193,10 @@ fun ScanScreen(initialDeckId: Long? = null, onCard: (String) -> Unit, onBack: ((
         AddByNameDialog(onDismiss = { addDialog = false }, addToLibrary = false, onAdded = { vm.manual(it) })
     }
     if (newDeck) {
-        NewDeckDialog(onDismiss = { newDeck = false }) { name, commander ->
-            scope.launch {
-                val id = repo.createDeck(name, commander)
-                vm.setTarget(id)
-                newDeck = false
-            }
+        NewDeckDialog(onDismiss = { newDeck = false }, suggestCommanders = { repo.commanderSuggestions(it) }) { name, format, commanders ->
+            val id = repo.createDeckNamed(name, format, commanders)
+            vm.setTarget(id)
+            newDeck = false
         }
     }
 }
@@ -252,23 +252,43 @@ private fun TargetPicker(
 @Composable
 private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
     val pending = vm.pending
+    var showPrints by remember(pending == null) { mutableStateOf(false) }
     val last = vm.last
     val toDeck = vm.deckId != null
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             when {
-                pending != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CardThumb(pending.imageSmall, 48.dp)
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp)
-                    ) {
-                        Text(pending.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${pending.setCode.uppercase()} #${pending.collectorNumber} · ${format(pending.price())}", style = MaterialTheme.typography.bodySmall)
+                pending != null -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CardThumb(pending.imageSmall, 48.dp)
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Text(pending.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${pending.setCode.uppercase()} #${pending.collectorNumber} · ${format(pending.price())}" +
+                                    if (vm.pendingExact) "" else " · printing not sure",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
-                    TextButton(onClick = { vm.skip() }) { Text("Skip") }
-                    Button(onClick = { vm.confirm() }) { Text(if (toDeck) "Add to deck" else "Add") }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { showPrints = true }) { Text("Printing") }
+                        TextButton(onClick = { vm.skip() }) { Text("Skip") }
+                        Button(onClick = { vm.confirm() }) { Text(if (toDeck) "Add to deck" else "Add") }
+                    }
+                    if (showPrints) {
+                        PrintsSheet(pending, onDismiss = { showPrints = false }) { picked ->
+                            vm.pickPrinting(picked)
+                            showPrints = false
+                        }
+                    }
                 }
                 last != null -> {
                     Row(
