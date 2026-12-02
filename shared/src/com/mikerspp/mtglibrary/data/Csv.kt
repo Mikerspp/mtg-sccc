@@ -42,20 +42,21 @@ object Csv {
 }
 
 fun writeLibraryCsv(w: Writer, cards: List<OwnedCard>) {
-    w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
+    w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur,price_usd\n")
     cards.sortedBy { it.card.name.lowercase() }.forEach { o ->
         val c = o.card
-        fun row(count: Int, foil: Boolean, eur: Double?) {
+        fun row(count: Int, foil: Boolean) {
             if (count <= 0) return
             val fields = listOf(
                 c.name, c.setCode, c.collectorNumber, count.toString(),
-                if (foil) "foil" else "", c.id, eur?.toString() ?: "",
+                if (foil) "foil" else "", c.id,
+                c.priceIn(Money.EUR, foil)?.toString() ?: "", c.priceIn(Money.USD, foil)?.toString() ?: "",
             )
             w.write(fields.joinToString(",") { Csv.escape(it) })
             w.write("\n")
         }
-        row(o.quantity, false, c.priceEur)
-        row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
+        row(o.quantity, false)
+        row(o.foilQuantity, true)
     }
 }
 

@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.mikerspp.mtglibrary.data.EntryEntity
 import com.mikerspp.mtglibrary.data.Filters
 import com.mikerspp.mtglibrary.data.OwnedCard
+import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.data.applyFilters
 import com.mikerspp.mtglibrary.data.setsOf
 import com.mikerspp.mtglibrary.data.subtypeCounts
@@ -46,7 +47,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
     var busy by mutableStateOf<String?>(null)
         private set
 
-    val ui: StateFlow<CollectionUi> = combine(repo.owned, filters) { all, f -> build(all, f) }
+    val ui: StateFlow<CollectionUi> = combine(repo.owned, filters, Prices.flow) { all, f, _ -> build(all, f) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CollectionUi())
 

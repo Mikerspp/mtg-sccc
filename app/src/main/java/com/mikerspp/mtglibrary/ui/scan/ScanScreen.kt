@@ -70,7 +70,8 @@ import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.NewDeckDialog
 import com.mikerspp.mtglibrary.ui.appViewModel
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 import kotlinx.coroutines.launch
 
 @Composable
@@ -264,7 +265,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                             .padding(horizontal = 12.dp)
                     ) {
                         Text(pending.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${pending.setCode.uppercase()} #${pending.collectorNumber} · ${euro(pending.priceEur)}", style = MaterialTheme.typography.bodySmall)
+                        Text("${pending.setCode.uppercase()} #${pending.collectorNumber} · ${format(pending.price())}", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = { vm.skip() }) { Text("Skip") }
                     Button(onClick = { vm.confirm() }) { Text(if (toDeck) "Add to deck" else "Add") }
@@ -281,7 +282,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                             Text(last.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 (if (vm.lastFoil) "✦ " else "") + "${last.setCode.uppercase()} #${last.collectorNumber} · " +
-                                    if (toDeck) "In deck ×${vm.lastInDeck} · Own ${vm.lastOwned}" else "Own ${vm.lastOwned} · ${euro(last.priceEur)}",
+                                    if (toDeck) "In deck ×${vm.lastInDeck} · Own ${vm.lastOwned}" else "Own ${vm.lastOwned} · ${format(last.price())}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }

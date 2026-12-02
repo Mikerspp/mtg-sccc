@@ -58,7 +58,8 @@ import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.tradeLink
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 
 private data class PickRow(val card: CardEntity, val foil: Boolean, val free: Int, val wanted: Boolean) {
     val key: String get() = lineKey(card.id, foil)
@@ -201,7 +202,7 @@ private fun PickItem(r: PickRow, picked: Int, wantLabel: String, onPick: (CardEn
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (r.foil) Text("✦ foil · ", color = FOIL_GOLD)
                 Text(
-                    "${r.card.setCode.uppercase()} · ${r.free} free · ${euro(if (r.foil) r.card.priceEurFoil ?: r.card.priceEur else r.card.priceEur)}",
+                    "${r.card.setCode.uppercase()} · ${r.free} free · ${format(r.card.price(r.foil))}",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

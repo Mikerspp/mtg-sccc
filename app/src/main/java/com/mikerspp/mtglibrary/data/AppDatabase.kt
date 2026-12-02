@@ -16,12 +16,19 @@ import com.mikerspp.mtglibrary.trade.WantEntity
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): MtgDao
     abstract fun tradeDao(): TradeDao
+}
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cards ADD COLUMN priceUsd REAL")
+        db.execSQL("ALTER TABLE cards ADD COLUMN priceUsdFoil REAL")
+    }
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {

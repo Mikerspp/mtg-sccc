@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mikerspp.mtglibrary.data.CardEntity
 import com.mikerspp.mtglibrary.data.Kinds
+import com.mikerspp.mtglibrary.data.Money
+import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.data.SyncBinder
 import com.mikerspp.mtglibrary.data.SyncTrade
 import com.mikerspp.mtglibrary.data.SyncWant
@@ -284,6 +286,7 @@ class Settings(private val file: File) {
                 val o = JSONObject(file.readText(Charsets.UTF_8))
                 pcId = o.optString("pcId", pcId)
                 theme = ThemeChoice.entries.firstOrNull { it.name == o.optString("theme") } ?: ThemeChoice.SYSTEM
+                Prices.set(Prices.parse(o.optString("currency")))
                 val arr = o.optJSONArray("devices") ?: JSONArray()
                 for (i in 0 until arr.length()) {
                     val d = arr.getJSONObject(i)
@@ -300,10 +303,16 @@ class Settings(private val file: File) {
         val o = JSONObject()
             .put("pcId", pcId)
             .put("theme", theme.name)
+            .put("currency", Prices.main.name)
             .put("devices", JSONArray(devices.values.map {
                 JSONObject().put("token", it.token).put("name", it.name).put("pairedAt", it.pairedAt).put("lastSync", it.lastSync)
             }))
         writeAtomically(file, o.toString(2))
+    }
+
+    fun updateCurrency(value: Money) {
+        Prices.set(value)
+        save()
     }
 
     fun updateTheme(value: ThemeChoice) {

@@ -70,7 +70,9 @@ import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.ui.PriceLines
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -178,7 +180,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text("Price ${euro(c.priceEur)} · Foil ${euro(c.priceEurFoil)}", style = MaterialTheme.typography.titleMedium)
+        PriceLines(c)
 
         val d = deck
         if (d != null) {
@@ -360,7 +362,7 @@ private fun PrintsSheet(card: CardEntity, onDismiss: () -> Unit, onPick: (CardEn
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
-                                Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
+                                Text(format(p.price()), Modifier.padding(start = 8.dp))
                             }
                         },
                     )

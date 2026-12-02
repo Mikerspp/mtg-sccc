@@ -63,7 +63,9 @@ import com.mikerspp.mtglibrary.ui.MakeDeckDialog
 import com.mikerspp.mtglibrary.ui.PickDeckDialog
 import com.mikerspp.mtglibrary.ui.canBeCommander
 import com.mikerspp.mtglibrary.ui.CardRow
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.CardItem
 import com.mikerspp.mtglibrary.ui.views.ViewMenu
@@ -102,7 +104,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     var pickDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    val shown = remember(owned, filters) { applyFilters(owned, filters) }
+    val shown = remember(owned, filters, Prices.main) { applyFilters(owned, filters) }
     val selecting = selection.isNotEmpty()
     val items = remember(shown, selection, locked) {
         shown.map {
@@ -259,7 +261,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
             }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${shown.sumOf { it.total }} cards · ${shown.size} unique · ${euro(shown.sumOf { it.value })}",
+                    "${shown.sumOf { it.total }} cards · ${shown.size} unique · ${format(shown.sumOf { it.value })}",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

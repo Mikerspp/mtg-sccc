@@ -64,7 +64,9 @@ import com.mikerspp.mtglibrary.desktop.DesktopRepository
 import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.ui.PriceLines
 import com.mikerspp.mtglibrary.ui.largeImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -131,7 +133,7 @@ fun CardDetail(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text("Price ${euro(card.priceEur)} · Foil ${euro(card.priceEurFoil)}", style = MaterialTheme.typography.titleMedium)
+        PriceLines(card)
 
         if (deckUid != null) {
             val deck = lib.decks[deckUid]
@@ -295,7 +297,7 @@ private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: (
                                 trailingContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
-                                        Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
+                                        Text(format(p.price()), Modifier.padding(start = 8.dp))
                                     }
                                 },
                             )

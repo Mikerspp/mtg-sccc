@@ -77,7 +77,8 @@ import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
 import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.SwipeToDelete
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -263,7 +264,7 @@ private fun WantsTab(onCard: (String) -> Unit) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                 items(wants, key = { it.card.oracleId }) { w ->
                     SwipeToDelete(onDelete = { scope.launch { store.removeWant(w.card.oracleId) } }) {
-                        SimpleCardRow(w.card, euro(w.card.priceEur), onClick = {
+                        SimpleCardRow(w.card, format(w.card.price()), onClick = {
                             Browse.ids = wants.map { it.card.id }
                             onCard(w.card.id)
                         })

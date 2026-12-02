@@ -56,7 +56,8 @@ import com.mikerspp.mtglibrary.ui.CardRow
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 import java.text.DateFormat
 import java.util.Date
 
@@ -146,7 +147,7 @@ fun TradePage(repo: DesktopRepository) {
                                         supportingContent = { Text(c.typeLine, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         trailingContent = {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(euro(c.priceEur))
+                                                Text(format(c.price()))
                                                 IconButton(onClick = { repo.removeWant(c.oracleId) }) { Icon(Icons.Default.Close, "Remove from wishlist") }
                                             }
                                         },

@@ -1,5 +1,8 @@
 package com.mikerspp.mtglibrary.ui
 
+import com.mikerspp.mtglibrary.data.Money
+import com.mikerspp.mtglibrary.data.Prices
+
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.compose.foundation.clickable
@@ -36,6 +39,15 @@ enum class ThemeMode(val label: String) {
 }
 
 class ThemeState(private val prefs: SharedPreferences) {
+    init {
+        Prices.set(Prices.parse(prefs.getString("currency", null)))
+    }
+
+    fun updateCurrency(value: Money) {
+        Prices.set(value)
+        prefs.edit().putString("currency", value.name).apply()
+    }
+
     var mode by mutableStateOf(
         ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: ThemeMode.SYSTEM
     )
@@ -97,6 +109,33 @@ fun ThemeDialog(onDismiss: () -> Unit) {
                     ) {
                         RadioButton(selected = state.mode == m, onClick = { state.update(m) })
                         Text(m.label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+@Composable
+fun CurrencyDialog(onDismiss: () -> Unit) {
+    val state = LocalContext.current.themeState
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Main currency") },
+        text = {
+            Column {
+                Text("Used for totals, sorting and graphs. Card pages show both.", style = MaterialTheme.typography.bodySmall)
+                Money.entries.forEach { m ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { state.updateCurrency(m) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = Prices.main == m, onClick = { state.updateCurrency(m) })
+                        Text("${m.label} · ${m.source}")
                     }
                 }
             }

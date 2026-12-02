@@ -101,10 +101,10 @@ private fun AppNav() {
 
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("backfill_v2", false)) {
+        if (!prefs.getBoolean("backfill_v3", false)) {
             try {
                 context.repo.refreshAllCards()
-                prefs.edit().putBoolean("backfill_v2", true).apply()
+                prefs.edit().putBoolean("backfill_v3", true).apply()
             } catch (e: Exception) {
                 Unit
             }

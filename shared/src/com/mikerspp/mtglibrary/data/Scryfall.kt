@@ -138,8 +138,10 @@ fun parseCard(o: JSONObject): CardEntity {
         imageSmall = images?.str("small"),
         imageNormal = images?.str("normal"),
         priceEur = prices?.str("eur")?.toDoubleOrNull(),
-        priceEurFoil = prices?.str("eur_foil")?.toDoubleOrNull(),
+        priceEurFoil = (prices?.str("eur_foil") ?: prices?.str("eur_etched"))?.toDoubleOrNull(),
         releasedAt = o.optString("released_at"),
         updatedAt = System.currentTimeMillis(),
+        priceUsd = prices?.str("usd")?.toDoubleOrNull(),
+        priceUsdFoil = (prices?.str("usd_foil") ?: prices?.str("usd_etched"))?.toDoubleOrNull(),
     )
 }

@@ -4,8 +4,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import java.text.NumberFormat
-import java.util.Currency
 
 const val CARD_RATIO = 63f / 88f
 
@@ -26,9 +24,6 @@ fun colorBrush(colors: String, alpha: Float): Brush {
     return if (list.size == 1) SolidColor(list[0]) else Brush.horizontalGradient(list)
 }
 
-private val euroFormat: NumberFormat = NumberFormat.getCurrencyInstance().apply { currency = Currency.getInstance("EUR") }
-
-fun euro(value: Double?): String = if (value == null) "—" else euroFormat.format(value)
 
 val LocalHiResImages = staticCompositionLocalOf { false }
 

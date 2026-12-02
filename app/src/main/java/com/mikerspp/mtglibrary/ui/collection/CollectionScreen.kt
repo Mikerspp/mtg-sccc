@@ -81,6 +81,7 @@ import com.mikerspp.mtglibrary.ui.MakeDeckDialog
 import com.mikerspp.mtglibrary.ui.PickDeckDialog
 import com.mikerspp.mtglibrary.ui.canBeCommander
 import com.mikerspp.mtglibrary.ui.ThemeDialog
+import com.mikerspp.mtglibrary.ui.CurrencyDialog
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.CardItem
 import com.mikerspp.mtglibrary.ui.views.ViewMenu
@@ -88,7 +89,8 @@ import com.mikerspp.mtglibrary.ui.views.rememberViewState
 import com.mikerspp.mtglibrary.ui.CardRow
 import com.mikerspp.mtglibrary.ui.SwipeToDelete
 import com.mikerspp.mtglibrary.ui.appViewModel
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 import kotlinx.coroutines.launch
 
 @Composable
@@ -106,6 +108,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
     var sheet by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
+    var currencyDialog by remember { mutableStateOf(false) }
     val view = rememberViewState("library")
     var selection by remember { mutableStateOf(setOf<String>()) }
     var makeDeck by remember { mutableStateOf(false) }
@@ -232,6 +235,10 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                                 menu = false
                                 themeDialog = true
                             })
+                            DropdownMenuItem(text = { Text("Currency") }, onClick = {
+                                menu = false
+                                currencyDialog = true
+                            })
                         }
                     }
                 },
@@ -302,7 +309,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                 singleLine = true,
             )
             Text(
-                "${ui.copies} cards · ${ui.unique} unique · ${euro(ui.value)}",
+                "${ui.copies} cards · ${ui.unique} unique · ${format(ui.value)}",
                 Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -332,6 +339,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
     if (sheet) FilterSheet(filters, ui.sets, ui.subtypes, onChange = { f -> vm.update { f } }, onDismiss = { sheet = false })
     if (addDialog) AddByNameDialog(onDismiss = { addDialog = false })
     if (themeDialog) ThemeDialog(onDismiss = { themeDialog = false })
+    if (currencyDialog) CurrencyDialog(onDismiss = { currencyDialog = false })
     if (makeDeck) {
         val chosen = selection
         var candidates by remember { mutableStateOf(emptyList<CardEntity>()) }
