@@ -34,7 +34,18 @@ data class FriendEntity(
     val name: String,
     val addedAt: Long,
     val lastSeen: Long,
+    val shareLibrary: Boolean = false,
 )
+
+@Entity(tableName = "friend_libraries")
+data class FriendLibraryEntity(
+    @PrimaryKey val friendId: String,
+    val json: String,
+    val count: Int,
+    val receivedAt: Long,
+)
+
+data class FriendLibraryInfo(val friendId: String, val count: Int, val receivedAt: Long)
 
 @Entity(tableName = "trades")
 data class TradeEntity(
@@ -136,6 +147,24 @@ interface TradeDao {
     @Query("DELETE FROM friends WHERE id = :id")
     suspend fun dropFriend(id: String)
 
+    @Query("SELECT * FROM friends WHERE id = :id")
+    fun friendFlow(id: String): Flow<FriendEntity?>
+
+    @Query("UPDATE friends SET shareLibrary = :on WHERE id = :id")
+    suspend fun setShare(id: String, on: Boolean)
+
+    @Query("SELECT friendId, count, receivedAt FROM friend_libraries")
+    fun libraryInfos(): Flow<List<FriendLibraryInfo>>
+
+    @Query("SELECT * FROM friend_libraries WHERE friendId = :id")
+    suspend fun library(id: String): FriendLibraryEntity?
+
+    @Upsert
+    suspend fun putLibrary(l: FriendLibraryEntity)
+
+    @Query("DELETE FROM friend_libraries WHERE friendId = :id")
+    suspend fun dropLibrary(id: String)
+
     @Query("SELECT * FROM trades ORDER BY createdAt DESC")
     fun trades(): Flow<List<TradeEntity>>
 
@@ -180,6 +209,16 @@ interface TradeDao {
 
     @Query("SELECT l.* FROM trade_lines l JOIN trades t ON t.id = l.tradeId WHERE t.status = 'pending' AND l.outgoing = 1")
     suspend fun lockedLinesNow(): List<TradeLineEntity>
+}
+
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `friends` ADD COLUMN `shareLibrary` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `friend_libraries` (`friendId` TEXT NOT NULL, `json` TEXT NOT NULL, " +
+                "`count` INTEGER NOT NULL, `receivedAt` INTEGER NOT NULL, PRIMARY KEY(`friendId`))"
+        )
+    }
 }
 
 val MIGRATION_5_6 = object : Migration(5, 6) {

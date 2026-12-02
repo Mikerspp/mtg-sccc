@@ -4,6 +4,7 @@ package com.mikerspp.mtglibrary
 
 import android.widget.Toast
 import com.mikerspp.mtglibrary.ui.value.ValueScreen
+import com.mikerspp.mtglibrary.trade.FriendLibraryScreen
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -205,6 +206,14 @@ private fun AppNav() {
                 TradeScreen(
                     onSession = { nav.navigate("trade/session") { launchSingleTop = true } },
                     onScan = { nav.navigate("trade/scan") },
+                    onCard = { nav.navigate("card/$it") },
+                    onFriend = { nav.navigate("friend/$it") },
+                )
+            }
+            composable("friend/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                FriendLibraryScreen(
+                    friendId = e.arguments?.getString("id").orEmpty(),
+                    onBack = { nav.popBackStack() },
                     onCard = { nav.navigate("card/$it") },
                 )
             }

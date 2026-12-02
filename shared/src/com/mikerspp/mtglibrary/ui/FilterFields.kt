@@ -36,7 +36,7 @@ fun FilterFields(
     f: Filters,
     sets: List<Pair<String, String>>,
     subtypes: List<Pair<String, Int>>,
-    roleCounts: Map<Role, Int>,
+    roleCounts: Map<Role, Int>?,
     roleStatus: String?,
     onChange: (Filters) -> Unit,
 ) {
@@ -74,17 +74,19 @@ fun FilterFields(
             }
         }
     }
-    FilterLabel("Role")
-    FlowRow(horizontalArrangement = gap) {
-        Role.entries.forEach { r ->
-            FilterChip(
-                selected = r in f.roles,
-                onClick = { onChange(f.copy(roles = f.roles.toggle(r))) },
-                label = { Text("${r.label} ${roleCounts[r] ?: 0}") },
-            )
+    if (roleCounts != null) {
+        FilterLabel("Role")
+        FlowRow(horizontalArrangement = gap) {
+            Role.entries.forEach { r ->
+                FilterChip(
+                    selected = r in f.roles,
+                    onClick = { onChange(f.copy(roles = f.roles.toggle(r))) },
+                    label = { Text("${r.label} ${roleCounts[r] ?: 0}") },
+                )
+            }
         }
+        Hint(roleStatus ?: "Roles come from Scryfall tags.")
     }
-    Hint(roleStatus ?: "Roles come from Scryfall tags.")
     FilterLabel("Mana value")
     FlowRow(horizontalArrangement = gap) {
         (0..7).forEach { n ->

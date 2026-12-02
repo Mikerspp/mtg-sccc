@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+
 package com.mikerspp.mtglibrary.trade
 
 import android.Manifest
@@ -29,6 +31,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -115,6 +123,7 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
     private var users = 0
     private var stopJob: Job? = null
     private var helloJob: Job? = null
+    private var libraryJob: Job? = null
     private var connectJob: Job? = null
     private val joiner = Frames.Joiner()
 
@@ -150,6 +159,7 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
     private fun shutdown() {
         connectJob?.cancel()
         helloJob?.cancel()
+        libraryJob?.cancel()
         client.stopAllEndpoints()
         resetSession()
         target = null
@@ -311,6 +321,12 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
                     send(hello)
                 }
         }
+        libraryJob?.cancel()
+        libraryJob = scope.launch(Dispatchers.Main) {
+            store.sharesWith(p.id).distinctUntilChanged().flatMapLatest { on ->
+                if (on) store.libraryCards.debounce(1_500).map { Msg.Library(it) } else flowOf(Msg.Library(null))
+            }.collect { send(it) }
+        }
         events.tryEmit("Connected to ${p.name}")
         val queued = early.toList()
         early.clear()
@@ -321,6 +337,7 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
     private fun onLost(announce: Boolean) {
         val name = peer?.name
         helloJob?.cancel()
+        libraryJob?.cancel()
         endpoint = null
         resetSession()
         if (users > 0) startAdvertising() else state = LinkState.OFF
@@ -397,6 +414,14 @@ class TradeLink(private val context: Context, private val store: TradeStore, pri
                 if (o != null && o.tradeId != m.tradeId) return
                 clearOffer()
                 events.tryEmit(m.reason.ifBlank { "${p.name} declined" })
+            }
+            is Msg.Library -> {
+                val cards = m.cards
+                if (cards == null) {
+                    store.dropFriendLibrary(p.id)
+                } else if (store.saveFriendLibrary(p.id, cards)) {
+                    events.tryEmit("${p.name} shared their library. Open it from Friends.")
+                }
             }
         }
     }
