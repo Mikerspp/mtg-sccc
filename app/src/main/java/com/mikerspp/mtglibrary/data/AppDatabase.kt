@@ -1,11 +1,15 @@
 package com.mikerspp.mtglibrary.data
 
 import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mikerspp.mtglibrary.trade.BinderEntity
 import com.mikerspp.mtglibrary.trade.FriendEntity
+import com.mikerspp.mtglibrary.trade.FriendLibraryEntity
 import com.mikerspp.mtglibrary.trade.StagedCardEntity
 import com.mikerspp.mtglibrary.trade.StagedEntity
 import com.mikerspp.mtglibrary.trade.TradeDao
@@ -18,13 +22,59 @@ import com.mikerspp.mtglibrary.trade.WantEntity
         CardEntity::class, EntryEntity::class, DeckEntity::class, DeckCardEntity::class, TombstoneEntity::class,
         BinderEntity::class, WantEntity::class, FriendEntity::class, TradeEntity::class, TradeLineEntity::class,
         StagedEntity::class, StagedCardEntity::class,
+        CardRoleEntity::class, PricePointEntity::class, FriendLibraryEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): MtgDao
     abstract fun tradeDao(): TradeDao
+}
+
+@Entity(tableName = "card_roles")
+data class CardRoleEntity(
+    @PrimaryKey val oracleId: String,
+    val roles: Int,
+    val checkedAt: Long,
+)
+
+@Entity(tableName = "price_points", primaryKeys = ["cardId", "day"], indices = [Index("localAt"), Index("day")])
+data class PricePointEntity(
+    val cardId: String,
+    val day: String,
+    val eur: Double?,
+    val eurFoil: Double?,
+    val usd: Double?,
+    val usdFoil: Double?,
+    val at: Long,
+    val localAt: Long,
+) {
+    fun toPoint() = PricePoint(cardId, day, eur, eurFoil, usd, usdFoil, at)
+}
+
+fun PricePoint.toEntity(localAt: Long) = PricePointEntity(cardId, day, eur, eurFoil, usd, usdFoil, at, localAt)
+
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cards ADD COLUMN priceUsd REAL")
+        db.execSQL("ALTER TABLE cards ADD COLUMN priceUsdFoil REAL")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `card_roles` (`oracleId` TEXT NOT NULL, `roles` INTEGER NOT NULL, " +
+                "`checkedAt` INTEGER NOT NULL, PRIMARY KEY(`oracleId`))"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `price_points` (`cardId` TEXT NOT NULL, `day` TEXT NOT NULL, `eur` REAL, `eurFoil` REAL, " +
+                "`usd` REAL, `usdFoil` REAL, `at` INTEGER NOT NULL, `localAt` INTEGER NOT NULL, PRIMARY KEY(`cardId`, `day`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_price_points_localAt` ON `price_points` (`localAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_price_points_day` ON `price_points` (`day`)")
+        db.execSQL("ALTER TABLE `friends` ADD COLUMN `shareLibrary` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `friend_libraries` (`friendId` TEXT NOT NULL, `json` TEXT NOT NULL, " +
+                "`count` INTEGER NOT NULL, `receivedAt` INTEGER NOT NULL, PRIMARY KEY(`friendId`))"
+        )
+    }
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {

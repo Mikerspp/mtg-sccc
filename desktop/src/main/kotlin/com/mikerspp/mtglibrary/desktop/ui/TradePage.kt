@@ -65,6 +65,8 @@ import com.mikerspp.mtglibrary.ui.CardRow
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.launch
@@ -131,14 +133,14 @@ fun TradePage(repo: DesktopRepository) {
                 Text("Trade", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "Trading happens phone to phone. Binder, wants and trades sync here.",
+                    "Trading happens phone to phone. Binder, wishlist and trades sync here.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Binder (${binder.size})") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wants (${wants.size})") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wishlist (${wants.size})") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = {
                     BadgedBox(badge = { if (pending > 0) Badge { Text("$pending") } }) { Text("Trades") }
                 })
@@ -166,11 +168,11 @@ fun TradePage(repo: DesktopRepository) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                             FilledTonalButton(onClick = { addWant = true }) {
                                 Icon(Icons.Default.Add, null)
-                                Text("Add want", Modifier.padding(start = 6.dp))
+                                Text("Add to wishlist", Modifier.padding(start = 6.dp))
                             }
                         }
                         if (wants.isEmpty()) {
-                            Text("No wants yet.", Modifier.padding(24.dp))
+                            Text("Wishlist is empty. Cards leave it when you add a copy to your library.", Modifier.padding(24.dp))
                         } else {
                             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
                                 items(wants, key = { it.oracleId }) { c ->
@@ -181,8 +183,8 @@ fun TradePage(repo: DesktopRepository) {
                                         supportingContent = { Text(c.typeLine, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         trailingContent = {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(euro(c.priceEur))
-                                                IconButton(onClick = { repo.removeWant(c.oracleId) }) { Icon(Icons.Default.Close, "Remove want") }
+                                                Text(format(c.price()))
+                                                IconButton(onClick = { repo.removeWant(c.oracleId) }) { Icon(Icons.Default.Close, "Remove from wishlist") }
                                             }
                                         },
                                     )
@@ -221,13 +223,13 @@ fun TradePage(repo: DesktopRepository) {
                             val copies = staged.cards.sumOf { it.quantity + it.foilQuantity }
                             val worth = staged.cards.sumOf { c ->
                                 val card = lib.cards[c.cardId]
-                                c.quantity * (card?.priceEur ?: 0.0) + c.foilQuantity * (card?.priceEurFoil ?: card?.priceEur ?: 0.0)
+                                c.quantity * (card?.price() ?: 0.0) + c.foilQuantity * (card?.price(foil = true) ?: 0.0)
                             }
                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(staged.name, style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "$copies cards · ${euro(worth)} · imported ${date(staged.createdAt)}",
+                                        "$copies cards · ${format(worth)} · imported ${date(staged.createdAt)}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -251,7 +253,7 @@ fun TradePage(repo: DesktopRepository) {
                                 FilterChip(
                                     selected = wantsOnly,
                                     onClick = { wantsOnly = !wantsOnly },
-                                    label = { Text("On my wants ($wanted)") },
+                                    label = { Text("On my wishlist ($wanted)") },
                                     modifier = Modifier.padding(start = 12.dp),
                                 )
                             }
@@ -386,7 +388,7 @@ private fun StagedItem(card: CardEntity, normal: Int, foil: Int, wanted: Boolean
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { CardThumb(card.imageSmall) },
         overlineContent = if (wanted) {
-            { Text("You want", color = MaterialTheme.colorScheme.tertiary) }
+            { Text("On your wishlist", color = MaterialTheme.colorScheme.tertiary) }
         } else {
             null
         },
@@ -404,7 +406,7 @@ private fun StagedItem(card: CardEntity, normal: Int, foil: Int, wanted: Boolean
                     if (foil > 0) Text("✦$foil ", style = MaterialTheme.typography.labelLarge, color = FOIL_GOLD)
                     Text("×${normal + foil}", style = MaterialTheme.typography.titleMedium)
                 }
-                Text(euro(card.priceEur), style = MaterialTheme.typography.bodySmall)
+                Text(format(card.price()), style = MaterialTheme.typography.bodySmall)
             }
         },
     )

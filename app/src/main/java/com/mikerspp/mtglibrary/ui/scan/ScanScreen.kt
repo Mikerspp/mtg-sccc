@@ -70,6 +70,8 @@ import com.mikerspp.mtglibrary.ui.AddByNameDialog
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.NewDeckDialog
 import com.mikerspp.mtglibrary.ui.appViewModel
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 import com.mikerspp.mtglibrary.ui.card.PrintsSheet
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.launch
@@ -266,7 +268,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                         ) {
                             Text(pending.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${pending.setCode.uppercase()} #${pending.collectorNumber} · ${euro(pending.priceEur)}" +
+                                "${pending.setCode.uppercase()} #${pending.collectorNumber} · ${format(pending.price())}" +
                                     if (vm.pendingExact) "" else " · printing not sure",
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -300,7 +302,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                             Text(last.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 (if (vm.lastFoil) "✦ " else "") + "${last.setCode.uppercase()} #${last.collectorNumber} · " +
-                                    if (toDeck) "In deck ×${vm.lastInDeck} · Own ${vm.lastOwned}" else "Own ${vm.lastOwned} · ${euro(last.priceEur)}",
+                                    if (toDeck) "In deck ×${vm.lastInDeck} · Own ${vm.lastOwned}" else "Own ${vm.lastOwned} · ${format(last.price())}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }

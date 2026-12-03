@@ -112,6 +112,7 @@ data class SyncState(
     val wants: List<SyncWant> = emptyList(),
     val trades: List<SyncTrade> = emptyList(),
     val staged: List<SyncStaged> = emptyList(),
+    val prices: List<PricePoint> = emptyList(),
 )
 
 fun mergeStates(a: SyncState, b: SyncState): SyncState {
@@ -229,6 +230,11 @@ object SyncCodec {
                     JSONObject().put("cardId", c.cardId).put("quantity", c.quantity).put("foilQuantity", c.foilQuantity)
                 }))
         }))
+        .put("prices", JSONArray(s.prices.groupBy { it.day }.map { (day, list) ->
+            JSONObject().put("day", day).put("rows", JSONArray(list.map { p ->
+                JSONArray().put(p.cardId).put(p.eur.orNull()).put(p.eurFoil.orNull()).put(p.usd.orNull()).put(p.usdFoil.orNull()).put(p.at)
+            }))
+        }))
         .toString()
 
     fun decode(text: String): SyncState {
@@ -301,8 +307,20 @@ object SyncCodec {
                     },
                 )
             },
+            prices = o.objects("prices").flatMap { d ->
+                val day = d.getString("day")
+                val rows = d.optJSONArray("rows") ?: JSONArray()
+                (0 until rows.length()).map { i ->
+                    val r = rows.getJSONArray(i)
+                    PricePoint(r.getString(0), day, r.num(1), r.num(2), r.num(3), r.num(4), r.optLong(5))
+                }
+            },
         )
     }
+
+    private fun Double?.orNull(): Any = this ?: JSONObject.NULL
+
+    private fun JSONArray.num(i: Int): Double? = if (isNull(i)) null else optDouble(i).takeIf { !it.isNaN() }
 
     fun cardJson(c: CardEntity): JSONObject = JSONObject()
         .put("id", c.id)
@@ -328,6 +346,8 @@ object SyncCodec {
         .put("oracleText", c.oracleText)
         .put("keywords", c.keywords)
         .put("edhrecRank", c.edhrecRank ?: JSONObject.NULL)
+        .put("priceUsd", c.priceUsd ?: JSONObject.NULL)
+        .put("priceUsdFoil", c.priceUsdFoil ?: JSONObject.NULL)
 
     fun cardFromJson(o: JSONObject) = CardEntity(
         id = o.getString("id"),
@@ -353,6 +373,8 @@ object SyncCodec {
         oracleText = o.optString("oracleText"),
         keywords = o.optString("keywords"),
         edhrecRank = if (o.has("edhrecRank") && !o.isNull("edhrecRank")) o.optInt("edhrecRank") else null,
+        priceUsd = if (o.isNull("priceUsd")) null else o.optDouble("priceUsd"),
+        priceUsdFoil = if (o.isNull("priceUsdFoil")) null else o.optDouble("priceUsdFoil"),
     )
 
     private fun JSONObject.objects(key: String): List<JSONObject> {

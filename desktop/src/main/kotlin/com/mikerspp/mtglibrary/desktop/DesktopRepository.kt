@@ -1,9 +1,11 @@
+@file:OptIn(FlowPreview::class)
+
 package com.mikerspp.mtglibrary.desktop
 
 import com.mikerspp.mtglibrary.data.BOARD_MAIN
 import com.mikerspp.mtglibrary.data.BOARD_MAYBE
 import com.mikerspp.mtglibrary.data.CardEntity
-import com.mikerspp.mtglibrary.data.Csv
+import com.mikerspp.mtglibrary.data.writeLibraryCsv
 import com.mikerspp.mtglibrary.data.DeckImportService
 import com.mikerspp.mtglibrary.data.DeckLine
 import com.mikerspp.mtglibrary.data.DeckReport
@@ -27,13 +29,30 @@ import com.mikerspp.mtglibrary.data.SyncState
 import com.mikerspp.mtglibrary.data.deckCardKey
 import com.mikerspp.mtglibrary.data.mergeStates
 import com.mikerspp.mtglibrary.data.parseImport
+import kotlinx.coroutines.CancellationException
 import com.mikerspp.mtglibrary.data.resolve
 import com.mikerspp.mtglibrary.data.stagedFrom
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import com.mikerspp.mtglibrary.data.ROLE_RECHECK_MS
+import com.mikerspp.mtglibrary.data.DayValue
+import com.mikerspp.mtglibrary.data.Money
+import com.mikerspp.mtglibrary.data.PricePoint
+import com.mikerspp.mtglibrary.data.libraryHistory
+import com.mikerspp.mtglibrary.data.pricePoint
+import com.mikerspp.mtglibrary.data.today
+import com.mikerspp.mtglibrary.data.fetchRoleTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -72,6 +91,70 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private var saveJob: Job? = null
 
     val lib = MutableStateFlow(load())
+    val prices = PriceStore(dir)
+
+    private val rolesFile = File(dir, "roles.json")
+    private val roleChecked = HashMap<String, Long>()
+    val roles = MutableStateFlow(loadRoles())
+    val roleStatus = MutableStateFlow<String?>(null)
+    private val roleLock = Mutex()
+
+    private fun loadRoles(): Map<String, Int> = runCatching {
+        if (!rolesFile.exists()) return@runCatching emptyMap()
+        val o = JSONObject(rolesFile.readText(Charsets.UTF_8))
+        o.keySet().associateWith { k ->
+            val a = o.getJSONArray(k)
+            roleChecked[k] = a.optLong(1)
+            a.optInt(0)
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun saveRoles() {
+        val o = JSONObject()
+        roles.value.forEach { (k, v) -> o.put(k, JSONArray().put(v).put(roleChecked[k] ?: 0L)) }
+        writeAtomically(rolesFile, o.toString())
+    }
+
+    suspend fun tagRoles() = roleLock.withLock {
+        val cutoff = now() - ROLE_RECHECK_MS
+        val l = lib.value
+        val todo = l.entries.keys.mapNotNull { l.cards[it]?.oracleId }.distinct().filter { (roleChecked[it] ?: 0L) <= cutoff }
+        if (todo.isEmpty()) return@withLock
+        try {
+            fetchRoleTags(api, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
+                val t = now()
+                masks.keys.forEach { roleChecked[it] = t }
+                roles.update { it + masks }
+                withContext(Dispatchers.IO) { saveRoles() }
+            }
+            roleStatus.value = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            roleStatus.value = "Some cards have no roles yet. Needs internet."
+        }
+    }
+
+    init {
+        scope.launch {
+            lib.map { it.entries.keys }.distinctUntilChanged().debounce(4_000).collectLatest { tagRoles() }
+        }
+        scope.launch {
+            delay(15_000)
+            while (true) {
+                if (prices.lastDay() != today()) {
+                    try {
+                        refreshPrices { _, _ -> }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Unit
+                    }
+                }
+                delay(60 * 60 * 1000L)
+            }
+        }
+    }
 
     val owned: StateFlow<List<OwnedCard>> = lib
         .map { l ->
@@ -211,7 +294,18 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
                 l.putEntry(SyncEntry(cardId, normal, foils, (e?.printingChosen ?: false) || chosen, e?.addedAt ?: t, t))
             }
         }
+        if (n > 0 && result > 0) fulfilWish(cardId)
         return result
+    }
+
+    val wishlistHits = MutableSharedFlow<String>(extraBufferCapacity = 256)
+
+    private fun fulfilWish(cardId: String) {
+        val l = lib.value
+        val card = l.cards[cardId] ?: return
+        if (card.oracleId !in l.wants) return
+        removeWant(card.oracleId)
+        wishlistHits.tryEmit(card.name)
     }
 
     fun setQuantity(cardId: String, q: Int, foil: Boolean = false) {
@@ -299,15 +393,24 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     suspend fun prints(oracleId: String): List<CardEntity> = withContext(Dispatchers.IO) { api.prints(oracleId) }
 
-    suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
+    private val priceLock = Mutex()
+
+    suspend fun refreshPrices(progress: (Int, Int) -> Unit) = priceLock.withLock {
         val l = lib.value
-        val ids = (l.entries.keys + l.deckCards.values.map { it.cardId }).distinct()
+        val ids = (l.entries.keys + l.deckCards.values.map { it.cardId } + l.wants.values.map { it.cardId }).distinct()
+        val day = today()
         ids.chunked(75).forEachIndexed { i, chunk ->
             val cards = withContext(Dispatchers.IO) { api.collection(chunk.map { JSONObject().put("id", it) }) }
-            mutate { it.putCards(cards) }
+            val t = now()
+            val days = withContext(Dispatchers.IO) { prices.merge(cards.map { it.pricePoint(day, t) }) }
+            mutate { it.putCards(cards).touchPrices(days) }
             progress(minOf((i + 1) * 75, ids.size), ids.size)
         }
     }
+
+    fun cardPrices(cardId: String): Flow<List<PricePoint>> = prices.version.map { prices.card(cardId) }.flowOn(Dispatchers.Default)
+
+    fun libraryValueHistory(money: Money): List<DayValue> = libraryHistory(owned.value, prices.days(), prices::history, money)
 
     fun createDeck(name: String, format: String): String {
         val t = now()
@@ -521,10 +624,16 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     }
 
     fun mergeIncoming(remote: SyncState, since: Long?): Pair<SyncState, Long> {
-        lib.update { it.mergeDelta(remote) }
+        val days = prices.merge(remote.prices)
+        lib.update { it.mergeDelta(remote).touchPrices(days) }
         scheduleSave()
         val l = lib.value
-        return (if (since == null) l.toState() else l.deltaSince(since)) to l.maxSeq
+        val reply = if (since == null) {
+            l.toState().copy(prices = prices.all())
+        } else {
+            l.deltaSince(since).copy(prices = prices.onDays(l.priceDaysSince(since)))
+        }
+        return reply to l.maxSeq
     }
 
     val currentSeq: Long get() = lib.value.maxSeq
@@ -534,26 +643,9 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         return withTimeoutOrNull(timeoutMs) { lib.map { it.maxSeq }.first { it > since } } ?: lib.value.maxSeq
     }
 
-    fun exportCsv(target: File): Int {
-        val list = owned.value.sortedBy { it.card.name.lowercase() }
-        target.bufferedWriter(Charsets.UTF_8).use { w ->
-            w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
-            list.forEach { o ->
-                val c = o.card
-                fun row(count: Int, foil: Boolean, price: Double?) {
-                    if (count <= 0) return
-                    val fields = listOf(
-                        c.name, c.setCode, c.collectorNumber, count.toString(),
-                        if (foil) "foil" else "", c.id, price?.toString() ?: "",
-                    )
-                    w.write(fields.joinToString(",") { Csv.escape(it) })
-                    w.write("\n")
-                }
-                row(o.quantity, false, c.priceEur)
-                row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
-            }
-        }
-        return list.size
+    fun exportCsv(target: File, cards: List<OwnedCard>): Int {
+        target.bufferedWriter(Charsets.UTF_8).use { writeLibraryCsv(it, cards) }
+        return cards.size
     }
 
     suspend fun importCsv(source: File): Pair<Int, Int> {

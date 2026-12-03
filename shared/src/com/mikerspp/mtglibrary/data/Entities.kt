@@ -38,6 +38,8 @@ data class CardEntity(
     val oracleText: String = "",
     val keywords: String = "",
     val edhrecRank: Int? = null,
+    val priceUsd: Double? = null,
+    val priceUsdFoil: Double? = null,
 )
 
 @Entity(tableName = "entries")
@@ -95,7 +97,10 @@ data class OwnedCard(
 val OwnedCard.total: Int get() = quantity + foilQuantity
 
 val OwnedCard.value: Double
-    get() = quantity * (card.priceEur ?: 0.0) + foilQuantity * (card.priceEurFoil ?: card.priceEur ?: 0.0)
+    get() = valueIn(Prices.main)
+
+fun OwnedCard.valueIn(money: Money): Double =
+    quantity * (card.priceIn(money) ?: 0.0) + foilQuantity * (card.priceIn(money, foil = true) ?: 0.0)
 
 data class DeckLine(
     @Embedded val card: CardEntity,

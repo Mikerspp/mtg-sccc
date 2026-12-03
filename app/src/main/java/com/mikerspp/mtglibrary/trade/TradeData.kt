@@ -34,7 +34,18 @@ data class FriendEntity(
     val name: String,
     val addedAt: Long,
     val lastSeen: Long,
+    val shareLibrary: Boolean = false,
 )
+
+@Entity(tableName = "friend_libraries")
+data class FriendLibraryEntity(
+    @PrimaryKey val friendId: String,
+    val json: String,
+    val count: Int,
+    val receivedAt: Long,
+)
+
+data class FriendLibraryInfo(val friendId: String, val count: Int, val receivedAt: Long)
 
 @Entity(tableName = "trades")
 data class TradeEntity(
@@ -142,6 +153,9 @@ interface TradeDao {
     @Query("SELECT oracleId FROM wants")
     fun wantIds(): Flow<List<String>>
 
+    @Query("SELECT cardId FROM wants")
+    suspend fun wantCardIds(): List<String>
+
     @Query("SELECT COUNT(*) FROM wants WHERE oracleId = :oracleId")
     fun wanted(oracleId: String): Flow<Int>
 
@@ -162,6 +176,24 @@ interface TradeDao {
 
     @Query("DELETE FROM friends WHERE id = :id")
     suspend fun dropFriend(id: String)
+
+    @Query("SELECT * FROM friends WHERE id = :id")
+    fun friendFlow(id: String): Flow<FriendEntity?>
+
+    @Query("UPDATE friends SET shareLibrary = :on WHERE id = :id")
+    suspend fun setShare(id: String, on: Boolean)
+
+    @Query("SELECT friendId, count, receivedAt FROM friend_libraries")
+    fun libraryInfos(): Flow<List<FriendLibraryInfo>>
+
+    @Query("SELECT * FROM friend_libraries WHERE friendId = :id")
+    suspend fun library(id: String): FriendLibraryEntity?
+
+    @Upsert
+    suspend fun putLibrary(l: FriendLibraryEntity)
+
+    @Query("DELETE FROM friend_libraries WHERE friendId = :id")
+    suspend fun dropLibrary(id: String)
 
     @Query("SELECT * FROM trades ORDER BY createdAt DESC")
     fun trades(): Flow<List<TradeEntity>>

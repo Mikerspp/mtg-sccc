@@ -112,7 +112,7 @@ class DeckReport(val lines: List<DeckLine>, formatId: String, commander1: String
     }.sortedBy { it.card.name.lowercase() }
 
     val missing: Int = missingCards.sumOf { it.count }
-    val missingCost: Double = missingCards.sumOf { it.count * (it.card.priceEur ?: it.card.priceEurFoil ?: 0.0) }
+    val missingCost: Double = missingCards.sumOf { it.count * (it.card.price() ?: it.card.price(foil = true) ?: 0.0) }
     val shared: Int = lines.filter { checkOf(it).shared }.distinctBy { it.card.oracleId }.size
     val overLimit: Int = lines.filter { checkOf(it).overLimit }.distinctBy { it.card.oracleId }.size
     val offColor: Int = lines.count { checkOf(it).offColor }

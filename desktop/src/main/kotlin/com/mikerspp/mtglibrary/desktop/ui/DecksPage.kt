@@ -22,8 +22,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -70,6 +75,7 @@ import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.NewDeckDialog
 import com.mikerspp.mtglibrary.ui.colorBrush
 import com.mikerspp.mtglibrary.ui.deckCardItems
+import com.mikerspp.mtglibrary.ui.searchDeckItems
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.ViewMenu
 import com.mikerspp.mtglibrary.ui.views.rememberViewState
@@ -183,6 +189,7 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
+    var query by remember(uid) { mutableStateOf("") }
     var formatDialog by remember { mutableStateOf(false) }
     var dashboard by remember(uid) { mutableStateOf(false) }
     var missing by remember { mutableStateOf(false) }
@@ -200,7 +207,8 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
         }
     }
 
-    val (pinned, items) = deckCardItems(report, board)
+    val (allPinned, allItems) = deckCardItems(report, board)
+    val (pinned, items) = searchDeckItems(allPinned, allItems, query)
     val byKey = report.board(board).associateBy { it.card.oracleId }
     val ordered = (pinned?.second.orEmpty() + items).map { it.card.id }
 
@@ -214,6 +222,20 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(deck.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!dashboard) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search this deck") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear") }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.width(240.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 OutlinedButton(onClick = { dashboard = !dashboard }) {
                     Icon(if (dashboard) Icons.Default.Style else Icons.Default.Insights, null)
                     Text(if (dashboard) "Cards" else "Dashboard", Modifier.padding(start = 4.dp))
@@ -269,9 +291,10 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
             onOpen = { selectedCard = it.card.id },
             pinned = pinned,
             listSections = true,
-            emptyText = when (board) {
-                BOARD_MAIN -> "Empty deck. Click Add cards, or scan on the phone into this deck."
-                BOARD_SIDE -> "Sideboard is empty. Click Add cards."
+            emptyText = when {
+                query.isNotBlank() && report.board(board).isNotEmpty() -> "No cards here match \"${query.trim()}\"."
+                board == BOARD_MAIN -> "Empty deck. Click Add cards, or scan on the phone into this deck."
+                board == BOARD_SIDE -> "Sideboard is empty. Click Add cards."
                 else -> "Nothing here. Click Add cards to keep cards you are considering."
             },
             bottomPadding = 16.dp,

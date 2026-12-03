@@ -1,5 +1,7 @@
 package com.mikerspp.mtglibrary.ui
 
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.data.format
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -344,7 +346,7 @@ private val PIP = Regex("\\{([^}]*)\\}")
 
 private fun pips(cost: String, color: Char): Int = PIP.findAll(cost.substringBefore(" // ")).count { color in it.groupValues[1] }
 
-private fun price(card: CardEntity): Double = card.priceEur ?: card.priceEurFoil ?: 0.0
+private fun price(card: CardEntity): Double = card.price() ?: card.price(foil = true) ?: 0.0
 
 @Composable
 fun DeckStatsContent(report: DeckReport) {
@@ -408,9 +410,9 @@ fun DeckStatsContent(report: DeckReport) {
             }
         }
         HorizontalDivider()
-        Text("Value ${euro(value)}", style = MaterialTheme.typography.titleSmall)
+        Text("Value ${format(value)}", style = MaterialTheme.typography.titleSmall)
         if (report.missing > 0) {
-            Text("To finish ${euro(report.missingCost)} (${report.missing} cards)", style = MaterialTheme.typography.bodyMedium)
+            Text("To finish ${format(report.missingCost)} (${report.missing} cards)", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -435,11 +437,11 @@ fun MissingDialog(report: DeckReport, onDismiss: () -> Unit, onWants: suspend (L
                     cards.forEach { m ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${m.count}× ${m.card.name}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(euro(m.card.priceEur ?: m.card.priceEurFoil), style = MaterialTheme.typography.bodySmall)
+                            Text(format(m.card.price() ?: m.card.price(foil = true)), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
-                if (cards.isNotEmpty()) Text("Cost to finish ${euro(report.missingCost)}", style = MaterialTheme.typography.titleSmall)
+                if (cards.isNotEmpty()) Text("Cost to finish ${format(report.missingCost)}", style = MaterialTheme.typography.titleSmall)
                 status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             }
         },
@@ -449,11 +451,11 @@ fun MissingDialog(report: DeckReport, onDismiss: () -> Unit, onWants: suspend (L
                     onClick = {
                         scope.launch {
                             onWants(cards.map { it.card })
-                            status = "Added ${cards.size} to wants"
+                            status = "Added ${cards.size} to wishlist"
                         }
                     },
                     enabled = cards.isNotEmpty(),
-                ) { Text("Add to wants") }
+                ) { Text("Add to wishlist") }
                 TextButton(
                     onClick = {
                         clipboard.setText(AnnotatedString(missingText(cards)))

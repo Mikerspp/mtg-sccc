@@ -61,7 +61,8 @@ import com.mikerspp.mtglibrary.tradeLink
 import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
-import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
 
 private data class PickRow(val card: CardEntity, val foil: Boolean, val free: Int, val wanted: Boolean, val listed: Boolean) {
     val key: String get() = lineKey(card.id, foil)
@@ -136,14 +137,14 @@ fun TradeSessionScreen(onBack: () -> Unit) {
                 0 -> PickList(
                     cards = link.peerBinder,
                     wants = link.myWants,
-                    wantLabel = "You want",
+                    wantLabel = "On your wishlist",
                     picks = link.getPicks,
                     empty = "$name has nothing for trade.",
                 ) { card, foil, d -> link.pick(false, card, foil, d) }
                 1 -> PickList(
                     cards = link.myCards,
                     wants = link.peerWants,
-                    wantLabel = "They want",
+                    wantLabel = "On their wishlist",
                     picks = link.givePicks,
                     empty = if (shareAll) "Your library is empty." else "Your binder is empty. Mark cards For trade in Library.",
                     header = {
@@ -227,7 +228,7 @@ private fun PickItem(r: PickRow, picked: Int, wantLabel: String, onPick: (CardEn
                 if (r.foil) Text("✦ foil · ", color = FOIL_GOLD)
                 if (!r.listed) Text("Library · ", color = MaterialTheme.colorScheme.secondary)
                 Text(
-                    "${r.card.setCode.uppercase()} · ${r.free} free · ${euro(if (r.foil) r.card.priceEurFoil ?: r.card.priceEur else r.card.priceEur)}",
+                    "${r.card.setCode.uppercase()} · ${r.free} free · ${format(r.card.price(r.foil))}",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

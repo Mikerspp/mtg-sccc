@@ -47,6 +47,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,7 +81,9 @@ import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.FOIL_GOLD
 import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.SwipeToDelete
+import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.ui.euro
+import com.mikerspp.mtglibrary.data.price
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,7 +96,7 @@ fun hasNearbyPermissions(context: Context): Boolean =
 fun shortDate(ms: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
 
 @Composable
-fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> Unit, onStaged: (String) -> Unit) {
+fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> Unit, onStaged: (String) -> Unit, onFriend: (String) -> Unit) {
     val context = LocalContext.current
     val link = context.tradeLink
     val store = context.tradeStore
@@ -158,7 +161,7 @@ fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> U
             )
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Binder") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wants") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Wishlist") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Friends") })
                 Tab(selected = tab == 3, onClick = { tab = 3 }, text = {
                     BadgedBox(badge = { if (pendingCount > 0) Badge { Text("$pendingCount") } }) { Text("Trades") }
@@ -169,7 +172,7 @@ fun TradeScreen(onSession: () -> Unit, onScan: () -> Unit, onCard: (String) -> U
                 when (tab) {
                     0 -> BinderTab(onCard)
                     1 -> WantsTab(onCard)
-                    2 -> FriendsTab(enabled = granted && link.state == LinkState.READY)
+                    2 -> FriendsTab(enabled = granted && link.state == LinkState.READY, onLibrary = onFriend)
                     3 -> TradesTab(trades)
                     else -> StagedTab(onStaged)
                 }
@@ -265,12 +268,12 @@ private fun WantsTab(onCard: (String) -> Unit) {
     var add by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         if (wants.isEmpty()) {
-            Text("No wants yet. Tap + to add cards you're looking for.", Modifier.padding(24.dp))
+            Text("Wishlist is empty. Tap + to add cards you're looking for. They leave the list when you add a copy to your library.", Modifier.padding(24.dp))
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                 items(wants, key = { it.card.oracleId }) { w ->
                     SwipeToDelete(onDelete = { scope.launch { store.removeWant(w.card.oracleId) } }) {
-                        SimpleCardRow(w.card, euro(w.card.priceEur), onClick = {
+                        SimpleCardRow(w.card, format(w.card.price()), onClick = {
                             Browse.ids = wants.map { it.card.id }
                             onCard(w.card.id)
                         })
@@ -283,7 +286,7 @@ private fun WantsTab(onCard: (String) -> Unit) {
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp),
-        ) { Icon(Icons.Default.Add, "Add want") }
+        ) { Icon(Icons.Default.Add, "Add to wishlist") }
     }
     if (add) {
         AddByNameDialog(onDismiss = { add = false }, addToLibrary = false) { card -> scope.launch { store.addWant(card) } }
@@ -362,12 +365,13 @@ fun SimpleCardRow(card: CardEntity, trailing: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FriendsTab(enabled: Boolean) {
+private fun FriendsTab(enabled: Boolean, onLibrary: (String) -> Unit) {
     val context = LocalContext.current
     val store = context.tradeStore
     val link = context.tradeLink
     val scope = rememberCoroutineScope()
     val friends by store.friends.collectAsStateWithLifecycle(emptyList())
+    val libraries by store.friendLibraries.collectAsStateWithLifecycle(emptyMap())
     if (friends.isEmpty()) {
         Text("No friends yet. Scan a friend's code once. After that, tap them here to reconnect.", Modifier.padding(24.dp))
         return
@@ -375,7 +379,7 @@ private fun FriendsTab(enabled: Boolean) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Text(
-                "Your friend needs the Trade tab open too.",
+                "Your friend needs the Trade tab open too. Shared libraries update each time you connect and stay here offline.",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -385,7 +389,21 @@ private fun FriendsTab(enabled: Boolean) {
             SwipeToDelete(onDelete = { scope.launch { store.removeFriend(f.id) } }) {
                 ListItem(
                     headlineContent = { Text(f.name) },
-                    supportingContent = { Text("Last seen ${shortDate(f.lastSeen)}") },
+                    supportingContent = {
+                        Column {
+                            Text("Last seen ${shortDate(f.lastSeen)}")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Send them a copy of my library", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = f.shareLibrary, onCheckedChange = { on -> scope.launch { store.setShare(f.id, on) } })
+                            }
+                            val lib = libraries[f.id]
+                            if (lib != null) {
+                                TextButton(onClick = { onLibrary(f.id) }) {
+                                    Text("Their library · ${lib.count} cards · ${shortDate(lib.receivedAt)}")
+                                }
+                            }
+                        }
+                    },
                     trailingContent = {
                         Button(onClick = { link.connect(f.id, f.name) }, enabled = enabled) { Text("Connect") }
                     },

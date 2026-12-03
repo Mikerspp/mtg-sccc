@@ -2,6 +2,8 @@
 
 package com.mikerspp.mtglibrary.trade
 
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.data.format
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -53,7 +55,7 @@ import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.launch
 
 private fun StagedCardView.worth(): Double =
-    quantity * (card.priceEur ?: 0.0) + foilQuantity * (card.priceEurFoil ?: card.priceEur ?: 0.0)
+    quantity * (card.price() ?: 0.0) + foilQuantity * (card.price(foil = true) ?: 0.0)
 
 @Composable
 fun StagedScreen(id: String, onBack: () -> Unit, onCard: (String) -> Unit) {
@@ -84,7 +86,7 @@ fun StagedScreen(id: String, onBack: () -> Unit, onCard: (String) -> Unit) {
                     Column {
                         Text(staged?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${cards.sumOf { it.quantity + it.foilQuantity }} cards · ${euro(cards.sumOf { it.worth() })}",
+                            "${cards.sumOf { it.quantity + it.foilQuantity }} cards · ${format(cards.sumOf { it.worth() })}",
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
@@ -115,7 +117,7 @@ fun StagedScreen(id: String, onBack: () -> Unit, onCard: (String) -> Unit) {
             FilterChip(
                 selected = wantsOnly,
                 onClick = { wantsOnly = !wantsOnly },
-                label = { Text("On my wants ($wantedCount)") },
+                label = { Text("On my wishlist ($wantedCount)") },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -161,7 +163,7 @@ private fun StagedRow(c: StagedCardView, wanted: Boolean, owned: Int, onClick: (
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { CardThumb(c.card.imageSmall) },
         overlineContent = if (wanted) {
-            { Text("You want", color = MaterialTheme.colorScheme.tertiary) }
+            { Text("On your wishlist", color = MaterialTheme.colorScheme.tertiary) }
         } else {
             null
         },
@@ -181,7 +183,7 @@ private fun StagedRow(c: StagedCardView, wanted: Boolean, owned: Int, onClick: (
                     }
                     Text("×${c.quantity + c.foilQuantity}", style = MaterialTheme.typography.titleMedium)
                 }
-                Text(euro(c.card.priceEur), style = MaterialTheme.typography.bodySmall)
+                Text(format(c.card.price()), style = MaterialTheme.typography.bodySmall)
             }
         },
     )

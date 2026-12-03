@@ -64,6 +64,12 @@ import com.mikerspp.mtglibrary.repo
 import com.mikerspp.mtglibrary.tradeStore
 import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.ui.PriceLines
+import com.mikerspp.mtglibrary.ui.PriceHistory
+import com.mikerspp.mtglibrary.ui.cardChartSeries
+import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.ui.MoveCopiesDialog
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.flow.flowOf
@@ -138,6 +144,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         if (oracle == null) flowOf(false) else tradeStore.wanted(oracle)
     }.collectAsStateWithLifecycle(false)
     val lockedMap by remember { tradeStore.locked }.collectAsStateWithLifecycle(emptyMap())
+    val history by remember(id) { repo.cardPrices(id) }.collectAsStateWithLifecycle(emptyList())
     var showPrints by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<CardEntity?>(null) }
     var showAddDeck by remember { mutableStateOf(false) }
@@ -182,7 +189,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text("Price ${euro(c.priceEur)} · Foil ${euro(c.priceEurFoil)}", style = MaterialTheme.typography.titleMedium)
+        PriceLines(c)
 
         val d = deck
         if (d != null) {
@@ -244,7 +251,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         OutlinedButton(
             onClick = { scope.launch { if (wanted) tradeStore.removeWant(c.oracleId) else tradeStore.addWant(c) } },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (wanted) "Remove from wants" else "Add to wants") }
+        ) { Text(if (wanted) "Remove from wishlist" else "Add to wishlist") }
         if (qty > 0) {
             val forTrade = minOf(binder?.quantity ?: 0, normal)
             val forTradeFoil = minOf(binder?.foilQuantity ?: 0, foils)
@@ -282,6 +289,8 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text("Remove from library") }
         }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        PriceHistory("Price history", cardChartSeries(history, Prices.main), Prices.main)
         if (uses.isNotEmpty()) {
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             uses.forEach { u ->

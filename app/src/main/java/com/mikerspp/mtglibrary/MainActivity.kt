@@ -1,6 +1,16 @@
-@file:OptIn(ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalLayoutApi::class, FlowPreview::class)
 
 package com.mikerspp.mtglibrary
+
+import android.widget.Toast
+import com.mikerspp.mtglibrary.ui.value.ValueScreen
+import com.mikerspp.mtglibrary.trade.FriendLibraryScreen
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.onStart
+import com.mikerspp.mtglibrary.data.collectBatches
+import com.mikerspp.mtglibrary.data.wishlistNotice
 
 import android.content.Context
 import android.os.Bundle
@@ -99,10 +109,10 @@ private fun AppNav() {
 
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("backfill_v2", false)) {
+        if (!prefs.getBoolean("backfill_v3", false)) {
             try {
                 context.repo.refreshAllCards()
-                prefs.edit().putBoolean("backfill_v2", true).apply()
+                prefs.edit().putBoolean("backfill_v3", true).apply()
             } catch (e: Exception) {
                 Unit
             }
@@ -112,6 +122,17 @@ private fun AppNav() {
         } catch (e: Exception) {
             Unit
         }
+    }
+    LaunchedEffect(Unit) {
+        context.appScope.launch {
+            runCatching { if (context.repo.pricesDueToday()) context.repo.refreshPrices { _, _ -> } }
+        }
+    }
+    LaunchedEffect(Unit) {
+        context.repo.changes.onStart { emit(Unit) }.debounce(4_000).collectLatest { context.repo.tagRoles() }
+    }
+    LaunchedEffect(Unit) {
+        collectBatches(context.repo.wishlistHits) { Toast.makeText(context, wishlistNotice(it), Toast.LENGTH_SHORT).show() }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -166,7 +187,11 @@ private fun AppNav() {
                     onCard = { nav.navigate("card/$it") },
                     onSync = { nav.navigate("sync") },
                     onDeck = { nav.navigate("deck/$it") },
+                    onValue = { nav.navigate("value") },
                 )
+            }
+            composable("value") {
+                ValueScreen(onBack = { nav.popBackStack() })
             }
             composable("sync") {
                 SyncScreen(onBack = { nav.popBackStack() })
@@ -190,11 +215,19 @@ private fun AppNav() {
                     onScan = { nav.navigate("trade/scan") },
                     onCard = { nav.navigate("card/$it") },
                     onStaged = { nav.navigate("trade/staged/$it") },
+                    onFriend = { nav.navigate("friend/$it") },
                 )
             }
             composable("trade/staged/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                 StagedScreen(
                     id = e.arguments?.getString("id").orEmpty(),
+                    onBack = { nav.popBackStack() },
+                    onCard = { nav.navigate("card/$it") },
+                )
+            }
+            composable("friend/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                FriendLibraryScreen(
+                    friendId = e.arguments?.getString("id").orEmpty(),
                     onBack = { nav.popBackStack() },
                     onCard = { nav.navigate("card/$it") },
                 )

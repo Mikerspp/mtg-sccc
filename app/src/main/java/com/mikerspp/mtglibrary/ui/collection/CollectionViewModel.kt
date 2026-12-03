@@ -8,10 +8,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mikerspp.mtglibrary.data.EntryEntity
-import com.mikerspp.mtglibrary.data.creatureTypeCounts
-import com.mikerspp.mtglibrary.data.matchesColors
-import com.mikerspp.mtglibrary.data.matchesCreatureTypes
+import com.mikerspp.mtglibrary.data.Filters
 import com.mikerspp.mtglibrary.data.OwnedCard
+import com.mikerspp.mtglibrary.data.Prices
+import com.mikerspp.mtglibrary.data.TagRole
+import com.mikerspp.mtglibrary.data.roleCounts
+import com.mikerspp.mtglibrary.data.applyFilters
+import com.mikerspp.mtglibrary.data.setsOf
+import com.mikerspp.mtglibrary.data.subtypeCounts
 import com.mikerspp.mtglibrary.data.total
 import com.mikerspp.mtglibrary.data.value
 import com.mikerspp.mtglibrary.data.Repository
@@ -26,34 +30,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class Sort(val label: String) {
-    NAME("Name"),
-    PRICE("Price"),
-    MANA("Mana value"),
-    RECENT("Recently added"),
-    SET("Set"),
-}
-
-val CARD_TYPES = listOf("Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Planeswalker", "Land", "Battle")
-
-data class Filters(
-    val query: String = "",
-    val colors: Set<Char> = emptySet(),
-    val types: Set<String> = emptySet(),
-    val creatureTypes: Set<String> = emptySet(),
-    val mana: Int? = null,
-    val set: String? = null,
-    val unconfirmed: Boolean = false,
-    val legendary: Boolean = false,
-    val foilOnly: Boolean = false,
-    val sort: Sort = Sort.NAME,
-) {
-    val activeCount: Int
-        get() = listOf(
-            colors.isNotEmpty(), types.isNotEmpty(), creatureTypes.isNotEmpty(), legendary, mana != null, set != null, unconfirmed, foilOnly,
-        ).count { it }
-}
-
 data class Removed(val name: String, val entry: EntryEntity)
 
 data class CollectionUi(
@@ -62,7 +38,8 @@ data class CollectionUi(
     val unique: Int = 0,
     val value: Double = 0.0,
     val sets: List<Pair<String, String>> = emptyList(),
-    val creatureTypes: List<Pair<String, Int>> = emptyList(),
+    val subtypes: List<Pair<String, Int>> = emptyList(),
+    val roleCounts: Map<TagRole, Int> = emptyMap(),
     val totalCopies: Int = 0,
     val loaded: Boolean = false,
 )
@@ -73,7 +50,7 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
     var busy by mutableStateOf<String?>(null)
         private set
 
-    val ui: StateFlow<CollectionUi> = combine(repo.owned, filters) { all, f -> build(all, f) }
+    val ui: StateFlow<CollectionUi> = combine(repo.owned, filters, Prices.flow, repo.roles) { all, f, _, roles -> build(all, f, roles) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CollectionUi())
 
@@ -128,7 +105,9 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
     }
 
     fun export(resolver: ContentResolver, uri: Uri) = runBusy("Exporting…") {
-        "Exported ${repo.exportCsv(resolver, uri)} cards"
+        val shown = ui.value.cards
+        val n = repo.exportCsv(resolver, uri, shown)
+        if (filters.value.activeCount > 0 || filters.value.query.isNotBlank()) "Exported $n filtered cards" else "Exported $n cards"
     }
 
     fun import(resolver: ContentResolver, uri: Uri) = runBusy("Importing…") {
@@ -150,35 +129,16 @@ class CollectionViewModel(private val repo: Repository) : ViewModel() {
         }
     }
 
-    private fun build(all: List<OwnedCard>, f: Filters): CollectionUi {
-        val q = f.query.trim()
-        val mana = f.mana
-        val list = all.filter { o ->
-            val c = o.card
-            (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
-                matchesColors(c.colors, f.colors) &&
-                (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
-                matchesCreatureTypes(c.typeLine, f.creatureTypes) &&
-                (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
-                (f.set == null || c.setCode == f.set) &&
-                (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&
-                (!f.unconfirmed || !o.printingChosen) &&
-                (!f.foilOnly || o.foilQuantity > 0)
-        }
-        val sorted = when (f.sort) {
-            Sort.NAME -> list.sortedBy { it.card.name.lowercase() }
-            Sort.PRICE -> list.sortedByDescending { it.card.priceEur ?: 0.0 }
-            Sort.MANA -> list.sortedWith(compareBy({ it.card.cmc }, { it.card.name.lowercase() }))
-            Sort.RECENT -> list.sortedByDescending { it.addedAt }
-            Sort.SET -> list.sortedWith(compareBy({ it.card.setName }, { it.card.collectorNumber.padStart(6, '0') }))
-        }
+    private fun build(all: List<OwnedCard>, f: Filters, roles: Map<String, Int>): CollectionUi {
+        val sorted = applyFilters(all, f, roles)
         return CollectionUi(
             cards = sorted,
             copies = sorted.sumOf { it.total },
             unique = sorted.size,
             value = sorted.sumOf { it.value },
-            sets = all.map { it.card.setCode to it.card.setName }.distinct().sortedBy { it.second },
-            creatureTypes = creatureTypeCounts(all.map { it.card }),
+            sets = setsOf(all),
+            subtypes = subtypeCounts(all.map { it.card }, f.types),
+            roleCounts = roleCounts(all.map { it.card }, roles),
             totalCopies = all.sumOf { it.total },
             loaded = true,
         )

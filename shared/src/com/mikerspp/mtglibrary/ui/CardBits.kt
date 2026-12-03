@@ -30,6 +30,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.Money
+import com.mikerspp.mtglibrary.data.Prices
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.priceIn
+import com.mikerspp.mtglibrary.data.price
 
 @Composable
 fun CardThumb(url: String?, width: Dp = 40.dp) {
@@ -99,8 +104,20 @@ fun CardRow(
                     }
                     Text("×$quantity", style = MaterialTheme.typography.titleMedium)
                 }
-                Text(euro(card.priceEur), style = MaterialTheme.typography.bodySmall)
+                Text(format(card.price()), style = MaterialTheme.typography.bodySmall)
             }
         },
     )
+}
+
+@Composable
+fun PriceLines(card: CardEntity) {
+    val order = listOf(Prices.main) + Money.entries.filter { it != Prices.main }
+    order.forEachIndexed { i, m ->
+        Text(
+            "${m.source} ${format(card.priceIn(m), m)} · foil ${format(card.priceIn(m, foil = true), m)}",
+            style = if (i == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            color = if (i == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

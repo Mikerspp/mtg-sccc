@@ -23,6 +23,7 @@ sealed interface Msg {
     data class Accept(val tradeId: String, val rev: Int) : Msg
     data class Confirm(val tradeId: String, val rev: Int) : Msg
     data class Decline(val tradeId: String, val reason: String) : Msg
+    data class Library(val cards: List<TradeCard>?) : Msg
 }
 
 object TradeCodec {
@@ -30,10 +31,7 @@ object TradeCodec {
         val o = JSONObject()
         when (m) {
             is Msg.Hello -> o.put("type", "hello")
-                .put("binder", JSONArray(m.binder.map {
-                    JSONObject().put("card", SyncCodec.cardJson(it.card)).put("normal", it.normal).put("foil", it.foil)
-                        .put("listed", it.listed)
-                }))
+                .put("binder", cardsJson(m.binder))
                 .put("wants", JSONArray(m.wants.toList()))
             is Msg.Propose -> o.put("type", "propose")
                 .put("tradeId", m.offer.tradeId)
@@ -44,6 +42,7 @@ object TradeCodec {
             is Msg.Accept -> o.put("type", "accept").put("tradeId", m.tradeId).put("rev", m.rev)
             is Msg.Confirm -> o.put("type", "confirm").put("tradeId", m.tradeId).put("rev", m.rev)
             is Msg.Decline -> o.put("type", "decline").put("tradeId", m.tradeId).put("reason", m.reason)
+            is Msg.Library -> o.put("type", "library").put("shared", m.cards != null).put("cards", cardsJson(m.cards.orEmpty()))
         }
         return o.toString()
     }
@@ -52,14 +51,7 @@ object TradeCodec {
         val o = JSONObject(text)
         return when (o.optString("type")) {
             "hello" -> Msg.Hello(
-                binder = o.objects("binder").map {
-                    TradeCard(
-                        SyncCodec.cardFromJson(it.getJSONObject("card")),
-                        it.optInt("normal"),
-                        it.optInt("foil"),
-                        it.optBoolean("listed", true),
-                    )
-                },
+                binder = readCards(o, "binder"),
                 wants = o.optJSONArray("wants")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet(),
             )
             "propose" -> Msg.Propose(
@@ -74,8 +66,17 @@ object TradeCodec {
             "accept" -> Msg.Accept(o.getString("tradeId"), o.optInt("rev"))
             "confirm" -> Msg.Confirm(o.getString("tradeId"), o.optInt("rev"))
             "decline" -> Msg.Decline(o.getString("tradeId"), o.optString("reason"))
+            "library" -> Msg.Library(if (o.optBoolean("shared")) readCards(o, "cards") else null)
             else -> null
         }
+    }
+
+    fun cardsJson(list: List<TradeCard>) = JSONArray(list.map {
+        JSONObject().put("card", SyncCodec.cardJson(it.card)).put("normal", it.normal).put("foil", it.foil).put("listed", it.listed)
+    })
+
+    fun readCards(o: JSONObject, key: String) = o.objects(key).map {
+        TradeCard(SyncCodec.cardFromJson(it.getJSONObject("card")), it.optInt("normal"), it.optInt("foil"), it.optBoolean("listed", true))
     }
 
     private fun lines(list: List<TradeLine>) = JSONArray(list.map {

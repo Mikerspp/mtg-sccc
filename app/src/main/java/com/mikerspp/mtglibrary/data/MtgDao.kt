@@ -41,6 +41,9 @@ interface MtgDao {
     @Query("SELECT * FROM cards WHERE id = :id")
     fun cardFlow(id: String): Flow<CardEntity?>
 
+    @Query("SELECT * FROM cards WHERE id = :id")
+    suspend fun card(id: String): CardEntity?
+
     @Query(
         "SELECT cards.* FROM cards JOIN entries ON entries.cardId = cards.id " +
             "WHERE cards.name = :name COLLATE NOCASE ORDER BY (entries.quantity + entries.foilQuantity) DESC LIMIT 1"
@@ -61,6 +64,49 @@ interface MtgDao {
 
     @Query("SELECT cardId FROM entries")
     suspend fun ownedIds(): List<String>
+
+    @Query("SELECT DISTINCT cards.oracleId FROM entries JOIN cards ON cards.id = entries.cardId")
+    suspend fun ownedOracleIds(): List<String>
+
+    @Query("SELECT * FROM card_roles")
+    fun roles(): Flow<List<CardRoleEntity>>
+
+    @Query("SELECT oracleId FROM card_roles WHERE checkedAt > :since")
+    suspend fun rolesCheckedSince(since: Long): List<String>
+
+    @Upsert
+    suspend fun upsertRoles(list: List<CardRoleEntity>)
+
+    @Upsert
+    suspend fun upsertPrices(list: List<PricePointEntity>)
+
+    @Query("SELECT * FROM price_points WHERE cardId = :cardId ORDER BY day")
+    fun cardPrices(cardId: String): Flow<List<PricePointEntity>>
+
+    @Query("SELECT * FROM price_points WHERE localAt > :since")
+    suspend fun pricesSince(since: Long): List<PricePointEntity>
+
+    @Query("SELECT * FROM price_points WHERE day = :day AND cardId IN (:ids)")
+    suspend fun pricesOn(day: String, ids: List<String>): List<PricePointEntity>
+
+    @Query("SELECT MAX(day) FROM price_points")
+    suspend fun lastPriceDay(): String?
+
+    @Query(
+        "SELECT p.day AS day, SUM(e.quantity * COALESCE(CASE WHEN :usd THEN p.usd ELSE p.eur END, 0) + e.foilQuantity * COALESCE(CASE WHEN :usd THEN COALESCE(p.usdFoil, p.usd) ELSE COALESCE(p.eurFoil, p.eur) END, 0)) AS value " +
+            "FROM price_points p JOIN entries e ON e.cardId = p.cardId GROUP BY p.day"
+    )
+    suspend fun dayTotals(usd: Boolean): List<DayValue>
+
+    @Query(
+        "SELECT f.firstDay AS day, SUM(e.quantity * COALESCE(CASE WHEN :usd THEN p.usd ELSE p.eur END, 0) + e.foilQuantity * COALESCE(CASE WHEN :usd THEN COALESCE(p.usdFoil, p.usd) ELSE COALESCE(p.eurFoil, p.eur) END, 0)) AS value FROM entries e " +
+            "JOIN (SELECT cardId, MIN(day) AS firstDay FROM price_points GROUP BY cardId) f ON f.cardId = e.cardId " +
+            "JOIN price_points p ON p.cardId = e.cardId AND p.day = f.firstDay GROUP BY f.firstDay"
+    )
+    suspend fun firstTotals(usd: Boolean): List<DayValue>
+
+    @Query("SELECT e.cardId FROM entries e WHERE NOT EXISTS (SELECT 1 FROM price_points p WHERE p.cardId = e.cardId)")
+    suspend fun untrackedIds(): List<String>
 
     @Query("SELECT * FROM entries WHERE cardId = :id")
     suspend fun entry(id: String): EntryEntity?

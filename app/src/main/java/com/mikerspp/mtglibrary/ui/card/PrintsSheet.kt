@@ -2,6 +2,8 @@
 
 package com.mikerspp.mtglibrary.ui.card
 
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.data.format
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -89,7 +91,7 @@ fun PrintsSheet(card: CardEntity, onDismiss: () -> Unit, onPick: (CardEntity) ->
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
-                                    Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
+                                    Text(format(p.price()), Modifier.padding(start = 8.dp))
                                 }
                             },
                         )

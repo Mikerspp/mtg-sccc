@@ -3,9 +3,14 @@ package com.mikerspp.mtglibrary.data
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
@@ -32,6 +37,24 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     }
 
     fun notifyChanged() = touched()
+
+    val wishlistHits = MutableSharedFlow<String>(extraBufferCapacity = 256)
+
+    suspend fun isWished(oracleId: String) = tdao.want(oracleId) != null
+
+    suspend fun restoreWish(card: CardEntity) {
+        tdao.putWant(WantEntity(card.oracleId, card.id, now(), now()))
+        dao.clearTombstone(Kinds.WANT, card.oracleId)
+        touched()
+    }
+
+    private suspend fun fulfilWish(cardId: String) {
+        val card = dao.card(cardId) ?: return
+        if (tdao.want(card.oracleId) == null) return
+        tdao.dropWant(card.oracleId)
+        stone(Kinds.WANT, card.oracleId)
+        wishlistHits.tryEmit(card.name)
+    }
 
     private val tdao get() = db.tradeDao()
 
@@ -67,6 +90,26 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     val owned: Flow<List<OwnedCard>> = dao.owned()
 
     suspend fun ownedNow(): List<OwnedCard> = dao.ownedList()
+    val roles: Flow<Map<String, Int>> = dao.roles().map { list -> list.associate { it.oracleId to it.roles } }
+    val roleStatus = MutableStateFlow<String?>(null)
+    private val roleLock = Mutex()
+
+    suspend fun tagRoles() = roleLock.withLock {
+        val fresh = dao.rolesCheckedSince(now() - ROLE_RECHECK_MS).toSet()
+        val todo = dao.ownedOracleIds().filter { it !in fresh }
+        if (todo.isEmpty()) return@withLock
+        try {
+            fetchRoleTags(api, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
+                val t = now()
+                dao.upsertRoles(masks.map { CardRoleEntity(it.key, it.value, t) })
+            }
+            roleStatus.value = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            roleStatus.value = "Some cards have no roles yet. Needs internet."
+        }
+    }
 
     fun cardFlow(id: String) = dao.cardFlow(id)
     fun entryFlow(id: String) = dao.entryFlow(id)
@@ -203,6 +246,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                     foilQuantity = foils,
                 )
             )
+            if (n > 0) fulfilWish(cardId)
         }
         normal + foils
     }
@@ -248,11 +292,41 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         )
     }
 
-    suspend fun refreshPrices(progress: (Int, Int) -> Unit) {
-        val ids = (dao.ownedIds() + dao.deckCardIds()).distinct()
+    private val priceLock = Mutex()
+
+    suspend fun refreshPrices(progress: (Int, Int) -> Unit) = priceLock.withLock {
+        val ids = (dao.ownedIds() + dao.deckCardIds() + tdao.wantCardIds()).distinct()
+        val day = today()
         ids.chunked(75).forEachIndexed { i, chunk ->
-            dao.upsertCards(api.collection(chunk.map { JSONObject().put("id", it) }))
+            val cards = api.collection(chunk.map { JSONObject().put("id", it) })
+            val t = now()
+            db.withTransaction {
+                dao.upsertCards(cards)
+                dao.upsertPrices(cards.map { it.pricePoint(day, t).toEntity(localAt = t) })
+            }
             progress(minOf((i + 1) * 75, ids.size), ids.size)
+        }
+        touched()
+    }
+
+    suspend fun pricesDueToday(): Boolean = dao.lastPriceDay() != today()
+
+    fun cardPrices(cardId: String): Flow<List<PricePoint>> = dao.cardPrices(cardId).map { l -> l.map { it.toPoint() } }
+
+    suspend fun libraryValueHistory(money: Money): List<DayValue> {
+        val usd = money == Money.USD
+        val untrackedIds = dao.untrackedIds().toSet()
+        val untracked = dao.ownedList().filter { it.card.id in untrackedIds }.sumOf { it.valueIn(money) }
+        return valueSeries(dao.dayTotals(usd), dao.firstTotals(usd), untracked)
+    }
+
+    private suspend fun mergePrices(points: List<PricePoint>) {
+        points.groupBy { it.day }.forEach { (day, list) ->
+            list.chunked(500).forEach { chunk ->
+                val local = dao.pricesOn(day, chunk.map { it.cardId }).associateBy { it.cardId }
+                val newer = chunk.filter { p -> local[p.cardId]?.let { p.at > it.at } ?: true }
+                if (newer.isNotEmpty()) dao.upsertPrices(newer.map { it.toEntity(localAt = 0) })
+            }
         }
     }
 
@@ -356,29 +430,12 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         }
     }
 
-    suspend fun exportCsv(resolver: ContentResolver, uri: Uri): Int {
-        val list = dao.ownedList().sortedBy { it.card.name.lowercase() }
+    suspend fun exportCsv(resolver: ContentResolver, uri: Uri, cards: List<OwnedCard>): Int {
         withContext(Dispatchers.IO) {
             val out = resolver.openOutputStream(uri) ?: error("Cannot write file")
-            out.bufferedWriter().use { w ->
-                w.write("name,set,collector_number,quantity,foil,scryfall_id,price_eur\n")
-                list.forEach { o ->
-                    val c = o.card
-                    fun row(count: Int, foil: Boolean, price: Double?) {
-                        if (count <= 0) return
-                        val fields = listOf(
-                            c.name, c.setCode, c.collectorNumber, count.toString(),
-                            if (foil) "foil" else "", c.id, price?.toString() ?: "",
-                        )
-                        w.write(fields.joinToString(",") { Csv.escape(it) })
-                        w.write("\n")
-                    }
-                    row(o.quantity, false, c.priceEur)
-                    row(o.foilQuantity, true, c.priceEurFoil ?: c.priceEur)
-                }
-            }
+            out.bufferedWriter().use { writeLibraryCsv(it, cards) }
         }
-        return list.size
+        return cards.size
     }
 
     suspend fun importCsv(resolver: ContentResolver, uri: Uri): Pair<Int, Int> {
@@ -545,6 +602,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
                 trades.flatMap { t -> t.lines.map { it.cardId } } + staged.flatMap { st -> st.cards.map { it.cardId } }
             ).distinct()
         return SyncState(
+            prices = dao.pricesSince(since).map { it.toPoint() },
             binder = binder,
             wants = wants,
             trades = trades,
@@ -565,6 +623,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     suspend fun applyDelta(remote: SyncState): Int = db.withTransaction {
         var changed = 0
+        if (remote.prices.isNotEmpty()) mergePrices(remote.prices)
         if (remote.cards.isNotEmpty()) {
             val local = remote.cards.map { it.id }.chunked(500).flatMap { dao.cardsByIds(it) }.associateBy { it.id }
             val newer = remote.cards.filter { c -> local[c.id]?.let { c.updatedAt > it.updatedAt } ?: true }

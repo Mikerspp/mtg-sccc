@@ -117,6 +117,19 @@ class Scryfall {
         return out
     }
 
+    suspend fun taggedAmong(tag: String, oracleIds: List<String>): Set<String> {
+        if (oracleIds.isEmpty()) return emptySet()
+        val q = "otag:$tag (" + oracleIds.joinToString(" or ") { "oracleid:$it" } + ")"
+        val (code, text) = call("$base/cards/search?unique=cards&q=" + enc(q))
+        if (code == 404) return emptySet()
+        if (code != 200) throw IOException("Scryfall error $code")
+        val data = JSONObject(text).getJSONArray("data")
+        return (0 until data.length()).mapNotNull { i ->
+            val o = data.getJSONObject(i)
+            o.str("oracle_id") ?: o.optJSONArray("card_faces")?.optJSONObject(0)?.str("oracle_id")
+        }.toSet()
+    }
+
     suspend fun search(query: String): List<CardEntity> {
         val (code, text) = call("$base/cards/search?order=name&q=" + enc(query))
         return when (code) {
@@ -172,7 +185,7 @@ fun parseCard(o: JSONObject): CardEntity {
         imageSmall = images?.str("small"),
         imageNormal = images?.str("normal"),
         priceEur = prices?.str("eur")?.toDoubleOrNull(),
-        priceEurFoil = prices?.str("eur_foil")?.toDoubleOrNull(),
+        priceEurFoil = (prices?.str("eur_foil") ?: prices?.str("eur_etched"))?.toDoubleOrNull(),
         releasedAt = o.optString("released_at"),
         updatedAt = System.currentTimeMillis(),
         legalities = encodeLegalities(o.optJSONObject("legalities")),
@@ -180,6 +193,8 @@ fun parseCard(o: JSONObject): CardEntity {
         oracleText = o.str("oracle_text") ?: faceList.mapNotNull { it.str("oracle_text") }.joinToString("\n//\n"),
         keywords = o.optJSONArray("keywords")?.strings()?.joinToString(",") ?: "",
         edhrecRank = if (o.has("edhrec_rank") && !o.isNull("edhrec_rank")) o.optInt("edhrec_rank") else null,
+        priceUsd = prices?.str("usd")?.toDoubleOrNull(),
+        priceUsdFoil = (prices?.str("usd_foil") ?: prices?.str("usd_etched"))?.toDoubleOrNull(),
     )
 }
 

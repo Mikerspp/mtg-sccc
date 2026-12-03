@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 data class TradeCard(val card: CardEntity, val normal: Int, val foil: Int, val listed: Boolean = true)
 
@@ -224,10 +226,37 @@ class TradeStore(context: Context, private val db: AppDatabase, private val repo
 
     suspend fun saveFriend(id: String, name: String) {
         val old = dao.friend(id)
-        dao.putFriend(FriendEntity(id, name, old?.addedAt ?: now(), now()))
+        dao.putFriend(FriendEntity(id, name, old?.addedAt ?: now(), now(), old?.shareLibrary ?: false))
     }
 
-    suspend fun removeFriend(id: String) = dao.dropFriend(id)
+    suspend fun removeFriend(id: String) {
+        dao.dropFriend(id)
+        dao.dropLibrary(id)
+    }
+
+    suspend fun setShare(friendId: String, on: Boolean) = dao.setShare(friendId, on)
+
+    fun sharesWith(friendId: String): Flow<Boolean> = dao.friendFlow(friendId).map { it?.shareLibrary == true }
+
+    val libraryCards: Flow<List<TradeCard>> = repo.owned.map { list -> list.map { TradeCard(it.card, it.quantity, it.foilQuantity) } }
+
+    val friendLibraries: Flow<Map<String, FriendLibraryInfo>> = dao.libraryInfos().map { l -> l.associateBy { it.friendId } }
+
+    suspend fun saveFriendLibrary(friendId: String, cards: List<TradeCard>): Boolean {
+        val json = withContext(Dispatchers.Default) { JSONObject().put("cards", TradeCodec.cardsJson(cards)).toString() }
+        val first = dao.library(friendId) == null
+        dao.putLibrary(FriendLibraryEntity(friendId, json, cards.sumOf { it.normal + it.foil }, now()))
+        return first
+    }
+
+    suspend fun dropFriendLibrary(friendId: String) = dao.dropLibrary(friendId)
+
+    suspend fun friendLibrary(friendId: String): List<TradeCard>? {
+        val l = dao.library(friendId) ?: return null
+        return withContext(Dispatchers.Default) { TradeCodec.readCards(JSONObject(l.json), "cards") }
+    }
+
+    suspend fun friend(id: String) = dao.friend(id)
 
     val trades: Flow<List<TradeView>> = combine(dao.trades(), dao.lineCards()) { trades, lines ->
         val byTrade = lines.groupBy { it.tradeId }

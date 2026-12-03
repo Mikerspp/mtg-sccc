@@ -67,6 +67,13 @@ import com.mikerspp.mtglibrary.data.matchesPrinting
 import com.mikerspp.mtglibrary.desktop.DesktopRepository
 import com.mikerspp.mtglibrary.ui.CardThumb
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
+import com.mikerspp.mtglibrary.data.format
+import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.ui.PriceLines
+import com.mikerspp.mtglibrary.ui.PriceHistory
+import com.mikerspp.mtglibrary.ui.cardChartSeries
+import com.mikerspp.mtglibrary.data.Prices
+import com.mikerspp.mtglibrary.ui.largeImage
 import com.mikerspp.mtglibrary.ui.MoveCopiesDialog
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.delay
@@ -84,6 +91,7 @@ fun CardDetail(
     val lib by repo.lib.collectAsState()
     val decks by repo.decks.collectAsState()
     val locked by repo.locked.collectAsState()
+    val history by remember(cardId) { repo.cardPrices(cardId) }.collectAsState(emptyList())
     val card = lib.cards[cardId]
     var showPrints by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<CardEntity?>(null) }
@@ -136,7 +144,7 @@ fun CardDetail(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text("Price ${euro(card.priceEur)} · Foil ${euro(card.priceEurFoil)}", style = MaterialTheme.typography.titleMedium)
+        PriceLines(card)
 
         if (deckUid != null) {
             val deck = lib.decks[deckUid]
@@ -199,7 +207,7 @@ fun CardDetail(
         OutlinedButton(
             onClick = { if (wanted) repo.removeWant(card.oracleId) else repo.addWant(card) },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (wanted) "Remove from wants" else "Add to wants") }
+        ) { Text(if (wanted) "Remove from wishlist" else "Add to wishlist") }
         if (normal + foils > 0) {
             val b = lib.binder[card.id]
             val forTrade = minOf(b?.quantity ?: 0, normal)
@@ -236,6 +244,8 @@ fun CardDetail(
                 (if (dc.board == BOARD_MAIN) it.name else "${it.name} (${boardLabel(dc.board).lowercase()})") to dc.quantity
             }
         }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        PriceHistory("Price history", cardChartSeries(history, Prices.main), Prices.main)
         if (uses.isNotEmpty()) {
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             uses.sortedBy { it.first.lowercase() }.forEach { (name, q) -> Text("$q× $name") }
@@ -335,7 +345,7 @@ private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: (
                                     trailingContent = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
-                                            Text(euro(p.priceEur), Modifier.padding(start = 8.dp))
+                                            Text(format(p.price()), Modifier.padding(start = 8.dp))
                                         }
                                     },
                                 )

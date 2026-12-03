@@ -2,6 +2,8 @@
 
 package com.mikerspp.mtglibrary.ui.decks
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.OutlinedTextField
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +20,10 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,6 +77,7 @@ import com.mikerspp.mtglibrary.ui.NameDialog
 import com.mikerspp.mtglibrary.ui.NewDeckDialog
 import com.mikerspp.mtglibrary.ui.colorBrush
 import com.mikerspp.mtglibrary.ui.deckCardItems
+import com.mikerspp.mtglibrary.ui.searchDeckItems
 import com.mikerspp.mtglibrary.ui.views.CardCollection
 import com.mikerspp.mtglibrary.ui.views.CardItem
 import com.mikerspp.mtglibrary.ui.views.ViewMenu
@@ -169,6 +176,8 @@ fun DeckScreen(
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     var formatDialog by remember { mutableStateOf(false) }
     var missing by remember { mutableStateOf(false) }
 
@@ -185,7 +194,8 @@ fun DeckScreen(
         }
     }
 
-    val (pinned, items) = deckCardItems(report, board)
+    val (allPinned, allItems) = deckCardItems(report, board)
+    val (pinned, items) = searchDeckItems(allPinned, allItems, query)
     val byKey = report.board(board).associateBy { it.card.oracleId }
     val headerTint = if (report.hasCommander) {
         Modifier
@@ -210,6 +220,10 @@ fun DeckScreen(
                         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            searching = !searching
+                            if (!searching) query = ""
+                        }) { Icon(if (searching) Icons.Default.SearchOff else Icons.Default.Search, "Search this deck") }
                         IconButton(onClick = onDashboard) { Icon(Icons.Default.Insights, "Dashboard") }
                         IconButton(onClick = onScan) { Icon(Icons.Default.CameraAlt, "Scan into this deck") }
                         ViewMenu(view)
@@ -238,6 +252,21 @@ fun DeckScreen(
                     onMissing = { missing = true },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
                 )
+                if (searching) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search this deck") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear") }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    )
+                }
                 BoardChips(report, board, { board = it }, Modifier.padding(horizontal = 16.dp))
                 if (report.commanderFormat && !report.hasCommander) {
                     Text(
@@ -259,9 +288,10 @@ fun DeckScreen(
             modifier = Modifier.padding(padding),
             pinned = pinned,
             listSections = true,
-            emptyText = when (board) {
-                BOARD_MAIN -> "Empty deck. Tap + to add cards, or scan."
-                BOARD_SIDE -> "Sideboard is empty. Tap + to add cards."
+            emptyText = when {
+                query.isNotBlank() && report.board(board).isNotEmpty() -> "No cards here match \"${query.trim()}\"."
+                board == BOARD_MAIN -> "Empty deck. Tap + to add cards, or scan."
+                board == BOARD_SIDE -> "Sideboard is empty. Tap + to add cards."
                 else -> "Nothing here. Tap + to add cards you are considering."
             },
         ) { cardItem ->
