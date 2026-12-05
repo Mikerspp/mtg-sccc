@@ -5,6 +5,7 @@ package com.mikerspp.mtglibrary
 import android.widget.Toast
 import com.mikerspp.mtglibrary.ui.value.ValueScreen
 import com.mikerspp.mtglibrary.ui.lands.LandsScreen
+import com.mikerspp.mtglibrary.ui.decks.IdeasScreen
 import com.mikerspp.mtglibrary.trade.FriendLibraryScreen
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
@@ -212,7 +213,16 @@ private fun AppNav() {
                 )
             }
             composable("decks") {
-                DecksScreen(onDeck = { nav.navigate("deck/$it") }, onImport = { nav.navigate("import") })
+                DecksScreen(onDeck = { nav.navigate("deck/$it") }, onImport = { nav.navigate("import") }, onIdeas = { nav.navigate("ideas") })
+            }
+            composable("ideas") {
+                IdeasScreen(
+                    onBack = { nav.popBackStack() },
+                    onDeck = { id ->
+                        nav.popBackStack()
+                        nav.navigate("deck/$id")
+                    },
+                )
             }
             composable("trade") {
                 TradeScreen(

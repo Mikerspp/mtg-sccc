@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
@@ -86,7 +87,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun DecksScreen(onDeck: (Long) -> Unit, onImport: () -> Unit) {
+fun DecksScreen(onDeck: (Long) -> Unit, onImport: () -> Unit, onIdeas: () -> Unit) {
     val repo = LocalContext.current.repo
     val decks by remember { repo.deckSummaries() }.collectAsStateWithLifecycle(emptyList())
     var create by remember { mutableStateOf(false) }
@@ -96,6 +97,10 @@ fun DecksScreen(onDeck: (Long) -> Unit, onImport: () -> Unit) {
             TopAppBar(
                 title = { Text("Decks") },
                 actions = {
+                    TextButton(onClick = onIdeas) {
+                        Icon(Icons.Default.Lightbulb, null)
+                        Text("Ideas", Modifier.padding(start = 4.dp))
+                    }
                     TextButton(onClick = onImport) {
                         Icon(Icons.Default.Download, null)
                         Text("Import", Modifier.padding(start = 4.dp))

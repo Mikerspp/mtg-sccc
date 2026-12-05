@@ -1,6 +1,8 @@
 package com.mikerspp.mtglibrary.desktop.ui
 
 import androidx.compose.foundation.background
+import com.mikerspp.mtglibrary.ui.DeckIdeasPanel
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +95,7 @@ fun DecksPage(repo: DesktopRepository, open: String? = null, onOpened: () -> Uni
     }
     var create by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var ideas by remember { mutableStateOf(false) }
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(290.dp).fillMaxHeight()) {
@@ -107,6 +110,10 @@ fun DecksPage(repo: DesktopRepository, open: String? = null, onOpened: () -> Uni
                     Icon(Icons.Default.Add, null)
                     Text("New", Modifier.padding(start = 4.dp))
                 }
+            }
+            OutlinedButton(onClick = { ideas = true }, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                Icon(Icons.Default.Lightbulb, null)
+                Text("Deck ideas from my library", Modifier.padding(start = 6.dp))
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (decks.isEmpty()) item { Text("No decks yet.", Modifier.padding(16.dp)) }
@@ -147,6 +154,31 @@ fun DecksPage(repo: DesktopRepository, open: String? = null, onOpened: () -> Uni
         }
     }
 
+    if (ideas) {
+        val owned by repo.owned.collectAsState()
+        val lib by repo.lib.collectAsState()
+        val uses = remember(lib) { lib.deckCards.values.groupBy { it.oracleId }.mapValues { (_, l) -> l.map { it.deckUid }.distinct().size } }
+        Dialog(onDismissRequest = { ideas = false }) {
+            Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(820.dp).height(820.dp)) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Deck ideas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { ideas = false }) { Icon(Icons.Default.Close, "Close") }
+                    }
+                    DeckIdeasPanel(
+                        owned = owned,
+                        deckUses = uses,
+                        loadCombos = { cards -> repo.spellbook.libraryCombos(cards) },
+                        onCreate = { name, format, ids, commander ->
+                            selected = repo.createDeckWith(name, format.id, ids, listOfNotNull(commander))
+                            ideas = false
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
     if (importing) {
         Dialog(onDismissRequest = { importing = false }) {
             Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(620.dp).height(760.dp)) {

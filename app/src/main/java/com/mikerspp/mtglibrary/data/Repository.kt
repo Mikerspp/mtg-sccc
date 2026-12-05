@@ -157,6 +157,8 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     fun ownedPrintings(oracleId: String) = dao.ownedPrintings(oracleId)
 
+    val deckUses: Flow<Map<String, Int>> = dao.deckUses().map { l -> l.associate { it.oracleId to it.n } }
+
     val ownedCounts: Flow<Map<String, Int>> = owned.map { list -> list.associate { it.card.id to it.quantity + it.foilQuantity } }
 
     suspend fun basicLandPrints(name: String): List<CardEntity> {

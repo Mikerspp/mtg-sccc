@@ -74,6 +74,9 @@ interface MtgDao {
     @Query("SELECT DISTINCT cards.oracleId FROM entries JOIN cards ON cards.id = entries.cardId")
     suspend fun ownedOracleIds(): List<String>
 
+    @Query("SELECT oracleId, COUNT(DISTINCT deckId) AS n FROM deck_cards GROUP BY oracleId")
+    fun deckUses(): Flow<List<OracleCount>>
+
     @Query("SELECT * FROM card_roles")
     fun roles(): Flow<List<CardRoleEntity>>
 

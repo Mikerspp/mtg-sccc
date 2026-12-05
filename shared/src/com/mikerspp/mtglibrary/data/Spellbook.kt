@@ -132,6 +132,26 @@ class Spellbook {
     suspend fun combos(commanders: List<Pair<String, Int>>, main: List<Pair<String, Int>>): ComboResult =
         parseComboResult(post("/find-my-combos?limit=200", body(commanders, main)))
 
+    suspend fun libraryCombos(cards: List<CardEntity>, pagesPerBatch: Int = 3): ComboResult {
+        val names = cards.sortedWith(compareBy({ it.colorIdentity.length }, { it.colorIdentity }, { it.name }))
+            .map { it.name }.distinct()
+        val included = LinkedHashMap<String, Combo>()
+        val almost = LinkedHashMap<String, Combo>()
+        names.chunked(600).forEach { batch ->
+            val body = body(emptyList(), batch.map { it to 1 })
+            var offset = 0
+            for (page in 0 until pagesPerBatch) {
+                val o = JSONObject(post("/find-my-combos?limit=200&offset=$offset", body))
+                val r = o.optJSONObject("results") ?: o
+                r.list("included").forEach { included.putIfAbsent(it.optString("id"), parseCombo(it)) }
+                r.list("almostIncluded").forEach { almost.putIfAbsent(it.optString("id"), parseCombo(it)) }
+                if (o.isNull("next") || !o.has("next")) break
+                offset += 200
+            }
+        }
+        return ComboResult(included.values.toList(), almost.values.filter { it.id !in included }.toList())
+    }
+
     suspend fun bracket(commanders: List<Pair<String, Int>>, main: List<Pair<String, Int>>): BracketResult =
         parseBracketResult(post("/estimate-bracket", body(commanders, main)))
 }
