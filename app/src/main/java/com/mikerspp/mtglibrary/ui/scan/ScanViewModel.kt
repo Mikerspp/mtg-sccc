@@ -1,5 +1,11 @@
 package com.mikerspp.mtglibrary.ui.scan
 
+import com.mikerspp.mtglibrary.data.ScryfallBusy
+import kotlinx.coroutines.CancellationException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -123,9 +129,16 @@ class ScanViewModel(private val repo: Repository, initialDeck: Long?) : ViewMode
                     }
                     events.tryEmit(Unit)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                misses[key] = SystemClock.elapsedRealtime()
-                status = "Network error. Check connection."
+                misses[key] = SystemClock.elapsedRealtime() - 2_500
+                status = when (e) {
+                    is ScryfallBusy -> "Scryfall is busy. Trying again…"
+                    is UnknownHostException, is ConnectException -> "No internet. Check connection."
+                    is SocketTimeoutException -> "Slow connection. Trying again…"
+                    else -> "Lookup failed. Trying again…"
+                }
             } finally {
                 busy = false
             }

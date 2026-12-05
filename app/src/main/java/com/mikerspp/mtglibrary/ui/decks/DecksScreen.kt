@@ -188,7 +188,7 @@ fun DeckScreen(
         if (pending.isEmpty()) return@LaunchedEffect
         delay(500)
         try {
-            repo.refreshCards(pending)
+            repo.refreshCards(pending, background = true)
         } catch (e: Exception) {
             Unit
         }
