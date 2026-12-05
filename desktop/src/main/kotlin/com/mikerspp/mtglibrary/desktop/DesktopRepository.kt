@@ -84,6 +84,7 @@ data class DeckInfo(
 
 class DesktopRepository(dir: File, private val scope: CoroutineScope) {
     private val api = Scryfall()
+    private val bg = Scryfall(background = true)
     val importService = DeckImportService(api)
     val spellbook = Spellbook()
     private val file = File(dir, "library.json")
@@ -121,7 +122,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         val todo = l.entries.keys.mapNotNull { l.cards[it]?.oracleId }.distinct().filter { (roleChecked[it] ?: 0L) <= cutoff }
         if (todo.isEmpty()) return@withLock
         try {
-            fetchRoleTags(api, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
+            fetchRoleTags(bg, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
                 val t = now()
                 masks.keys.forEach { roleChecked[it] = t }
                 roles.update { it + masks }
@@ -393,6 +394,20 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     suspend fun prints(oracleId: String): List<CardEntity> = withContext(Dispatchers.IO) { api.prints(oracleId) }
 
+    suspend fun basicLandPrints(name: String): List<CardEntity> = withContext(Dispatchers.IO) {
+        api.named(name)?.let { api.prints(it.oracleId) }.orEmpty()
+    }
+
+    fun addPrinting(card: CardEntity, foil: Boolean) {
+        cacheCard(card)
+        add(card.id, chosen = true, foil = foil)
+    }
+
+    fun addPrintings(batch: List<Pair<CardEntity, Int>>, foil: Boolean) {
+        mutate { l -> l.putCards(batch.map { it.first }.filter { it.id !in l.cards }) }
+        batch.forEach { (card, n) -> add(card.id, n, chosen = true, foil = foil) }
+    }
+
     private val priceLock = Mutex()
 
     suspend fun refreshPrices(progress: (Int, Int) -> Unit) = priceLock.withLock {
@@ -400,7 +415,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         val ids = (l.entries.keys + l.deckCards.values.map { it.cardId } + l.wants.values.map { it.cardId }).distinct()
         val day = today()
         ids.chunked(75).forEachIndexed { i, chunk ->
-            val cards = withContext(Dispatchers.IO) { api.collection(chunk.map { JSONObject().put("id", it) }) }
+            val cards = withContext(Dispatchers.IO) { bg.collection(chunk.map { JSONObject().put("id", it) }) }
             val t = now()
             val days = withContext(Dispatchers.IO) { prices.merge(cards.map { it.pricePoint(day, t) }) }
             mutate { it.putCards(cards).touchPrices(days) }

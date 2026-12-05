@@ -75,6 +75,9 @@ import com.mikerspp.mtglibrary.ui.cardChartSeries
 import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.ui.largeImage
 import com.mikerspp.mtglibrary.ui.MoveCopiesDialog
+import com.mikerspp.mtglibrary.ui.OwnedPrintings
+import com.mikerspp.mtglibrary.ui.PrintingList
+import com.mikerspp.mtglibrary.ui.printingLabel
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,6 +97,7 @@ fun CardDetail(
     val history by remember(cardId) { repo.cardPrices(cardId) }.collectAsState(emptyList())
     val card = lib.cards[cardId]
     var showPrints by remember { mutableStateOf(false) }
+    var addPrints by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<CardEntity?>(null) }
     var deckMenu by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -188,7 +192,18 @@ fun CardDetail(
         if (entry != null && !entry.printingChosen) {
             Text("Printing not confirmed", color = MaterialTheme.colorScheme.tertiary)
         }
-        OutlinedButton(onClick = { showPrints = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose printing") }
+        OwnedPrintings(
+            remember(lib, card.oracleId) {
+                repo.owned.value.filter { it.card.oracleId == card.oracleId }.sortedByDescending { it.card.releasedAt }
+            },
+            card.id,
+        ) { onSelect(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { addPrints = true }, modifier = Modifier.weight(1f)) { Text("Add printing") }
+            OutlinedButton(onClick = { showPrints = true }, modifier = Modifier.weight(1f)) {
+                Text(if (normal + foils > 0) "Move copies" else "Other printing")
+            }
+        }
         if (deckUid == null) {
             Box {
                 OutlinedButton(onClick = { deckMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Add to deck") }
@@ -251,8 +266,11 @@ fun CardDetail(
             uses.sortedBy { it.first.lowercase() }.forEach { (name, q) -> Text("$q× $name") }
         }
 
+        if (addPrints) {
+            PrintsDialog(repo, card, addMode = true, onDismiss = { addPrints = false }) {}
+        }
         if (showPrints) {
-            PrintsDialog(repo, card, onDismiss = { showPrints = false }) { picked ->
+            PrintsDialog(repo, card, addMode = false, onDismiss = { showPrints = false }) { picked ->
                 showPrints = false
                 if (entry != null && picked.id != card.id && normal + foils > 1) {
                     moveTo = picked
@@ -295,10 +313,12 @@ private fun Stepper(label: String, value: Int, onMinus: () -> Unit, onPlus: () -
 }
 
 @Composable
-private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: () -> Unit, onPick: (CardEntity) -> Unit) {
+private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, addMode: Boolean, onDismiss: () -> Unit, onPick: (CardEntity) -> Unit) {
     var prints by remember { mutableStateOf<List<CardEntity>?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    val owned by repo.owned.collectAsState()
+    val counts = remember(owned) { owned.associate { it.card.id to it.quantity + it.foilQuantity } }
     LaunchedEffect(card.oracleId) {
         try {
             prints = repo.prints(card.oracleId)
@@ -307,10 +327,19 @@ private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: (
         }
     }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(520.dp).height(620.dp)) {
+        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(560.dp).height(640.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Choose printing", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(
+                        when {
+                            addMode -> "Add a printing"
+                            card.id in counts -> "Move to another printing"
+                            else -> "Choose printing"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    message?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
                 }
                 val list = prints
@@ -319,39 +348,22 @@ private fun PrintsDialog(repo: DesktopRepository, card: CardEntity, onDismiss: (
                     list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                    else -> {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            placeholder = { Text("Set, code, number or year") },
-                            leadingIcon = { Icon(Icons.Default.Search, null) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        val shown = remember(list, query) { list.filter { matchesPrinting(it, query) } }
-                        Text(
-                            "${shown.size} of ${list.size} printings",
-                            Modifier.padding(vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-                            items(shown, key = { it.id }) { p ->
-                                ListItem(
-                                    modifier = Modifier.clickable { onPick(p) },
-                                    leadingContent = { CardThumb(p.imageSmall, 48.dp) },
-                                    headlineContent = { Text(p.setName) },
-                                    supportingContent = { Text("${p.setCode.uppercase()} #${p.collectorNumber} · ${p.releasedAt.take(4)}") },
-                                    trailingContent = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (p.id == card.id) Icon(Icons.Default.Check, "Current", tint = MaterialTheme.colorScheme.primary)
-                                            Text(format(p.price()), Modifier.padding(start = 8.dp))
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    else -> PrintingList(
+                        prints = list,
+                        owned = counts,
+                        currentId = card.id,
+                        addMode = addMode,
+                        onPick = onPick,
+                        onAdd = { p, foil ->
+                            repo.addPrinting(p, foil)
+                            message = "Added ${if (foil) "✦ " else ""}${printingLabel(p)}"
+                        },
+                        hint = when {
+                            addMode -> "click + to add a copy"
+                            card.id in counts -> "click one to move copies there"
+                            else -> "click one to see it"
+                        },
+                    )
                 }
             }
         }

@@ -25,6 +25,7 @@ import org.json.JSONObject
 private val SCAN_LANGS = listOf("pt", "de")
 
 class Repository(private val db: AppDatabase, private val api: Scryfall) {
+    private val bg = Scryfall(background = true)
     private val dao = db.dao()
 
     private fun now() = System.currentTimeMillis()
@@ -99,7 +100,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         val todo = dao.ownedOracleIds().filter { it !in fresh }
         if (todo.isEmpty()) return@withLock
         try {
-            fetchRoleTags(api, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
+            fetchRoleTags(bg, todo, onProgress = { done, total -> roleStatus.value = "Checking roles on Scryfall… $done/$total" }) { masks ->
                 val t = now()
                 dao.upsertRoles(masks.map { CardRoleEntity(it.key, it.value, t) })
             }
@@ -145,13 +146,35 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         return (local + remote).distinct()
     }
 
-    suspend fun refreshCards(ids: Collection<String>) {
+    suspend fun refreshCards(ids: Collection<String>, background: Boolean = false) {
+        val client = if (background) bg else api
         ids.distinct().chunked(75).forEach { chunk ->
-            dao.upsertCards(api.collection(chunk.map { JSONObject().put("id", it) }))
+            dao.upsertCards(client.collection(chunk.map { JSONObject().put("id", it) }))
         }
         touched()
     }
     suspend fun prints(oracleId: String) = api.prints(oracleId)
+
+    fun ownedPrintings(oracleId: String) = dao.ownedPrintings(oracleId)
+
+    val deckUses: Flow<Map<String, Int>> = dao.deckUses().map { l -> l.associate { it.oracleId to it.n } }
+
+    val ownedCounts: Flow<Map<String, Int>> = owned.map { list -> list.associate { it.card.id to it.quantity + it.foilQuantity } }
+
+    suspend fun basicLandPrints(name: String): List<CardEntity> {
+        val card = api.named(name) ?: return emptyList()
+        return api.prints(card.oracleId)
+    }
+
+    suspend fun addPrinting(card: CardEntity, foil: Boolean) {
+        dao.upsertCard(card)
+        add(card.id, chosen = true, foil = foil)
+    }
+
+    suspend fun addPrintings(batch: List<Pair<CardEntity, Int>>, foil: Boolean) = db.withTransaction {
+        cacheCards(batch.map { it.first })
+        batch.forEach { (card, n) -> add(card.id, n, chosen = true, foil = foil) }
+    }
     suspend fun cacheCard(card: CardEntity) = dao.upsertCard(card)
 
     suspend fun cacheCards(cards: List<CardEntity>) {
@@ -175,6 +198,8 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         if (set != null && number != null) {
             val exact = try {
                 api.printing(set, number)
+            } catch (e: ScryfallBusy) {
+                throw e
             } catch (e: java.io.IOException) {
                 null
             }
@@ -196,6 +221,8 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     private suspend fun printedMatches(set: String, number: String, lang: String, name: String): Boolean {
         val printed = try {
             api.printedName(set, number, lang)
+        } catch (e: ScryfallBusy) {
+            throw e
         } catch (e: java.io.IOException) {
             null
         }
@@ -205,6 +232,8 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     private suspend fun foreignLookup(name: String, lang: String): CardEntity? {
         val found = try {
             api.foreignNamed(name, lang)
+        } catch (e: ScryfallBusy) {
+            throw e
         } catch (e: java.io.IOException) {
             null
         } ?: return null
@@ -220,7 +249,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     suspend fun refreshAllCards() {
         dao.allCardIds().chunked(75).forEach { chunk ->
-            dao.upsertCards(api.collection(chunk.map { JSONObject().put("id", it) }))
+            dao.upsertCards(bg.collection(chunk.map { JSONObject().put("id", it) }))
         }
     }
 
@@ -298,7 +327,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         val ids = (dao.ownedIds() + dao.deckCardIds() + tdao.wantCardIds()).distinct()
         val day = today()
         ids.chunked(75).forEachIndexed { i, chunk ->
-            val cards = api.collection(chunk.map { JSONObject().put("id", it) })
+            val cards = bg.collection(chunk.map { JSONObject().put("id", it) })
             val t = now()
             db.withTransaction {
                 dao.upsertCards(cards)
@@ -368,7 +397,7 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
     }
 
     suspend fun refreshStale() {
-        refreshCards(dao.staleCardIds())
+        refreshCards(dao.staleCardIds(), background = true)
     }
 
     suspend fun setCommander(deckId: Long, oracleId: String, on: Boolean) = db.withTransaction {

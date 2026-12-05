@@ -44,9 +44,11 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk mtg-library.apk
 
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           name: apk
           path: mtg-library.apk
+          retention-days: 1
 
   desktop:
     runs-on: windows-latest
@@ -84,9 +86,11 @@ jobs:
         run: cp desktop/build/compose/binaries/main/msi/*.msi mtg-library-setup.msi
 
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           name: msi
           path: mtg-library-setup.msi
+          retention-days: 1
 
   release:
     if: github.ref == 'refs/heads/main'

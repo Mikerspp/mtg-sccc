@@ -284,7 +284,7 @@ private fun ResultPanel(vm: ScanViewModel, onCard: (String) -> Unit) {
                         Button(onClick = { vm.confirm() }) { Text(if (toDeck) "Add to deck" else "Add") }
                     }
                     if (showPrints) {
-                        PrintsSheet(pending, onDismiss = { showPrints = false }) { picked ->
+                        PrintsSheet(pending, onDismiss = { showPrints = false }, title = "Choose printing", hint = "tap one to pick it") { picked ->
                             vm.pickPrinting(picked)
                             showPrints = false
                         }

@@ -55,6 +55,8 @@ data class PricePointEntity(
 
 fun PricePoint.toEntity(localAt: Long) = PricePointEntity(cardId, day, eur, eurFoil, usd, usdFoil, at, localAt)
 
+data class OracleCount(val oracleId: String, val n: Int)
+
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE cards ADD COLUMN priceUsd REAL")

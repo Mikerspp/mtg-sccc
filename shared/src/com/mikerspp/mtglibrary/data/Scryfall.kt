@@ -14,37 +14,78 @@ import java.net.URLEncoder
 
 const val USER_AGENT = "MTGLibrary/1.0 (Android)"
 
-class Scryfall {
-    private val base = "https://api.scryfall.com"
-    private val lock = Mutex()
-    private var last = 0L
+class ScryfallBusy : IOException("Scryfall is busy")
 
-    private suspend fun call(url: String, body: String? = null): Pair<Int, String> = lock.withLock {
-        val wait = 100 - (System.currentTimeMillis() - last)
-        if (wait > 0) delay(wait)
-        try {
-            withContext(Dispatchers.IO) {
-                val conn = URL(url).openConnection() as HttpURLConnection
+private fun failure(code: Int): IOException = if (code == 429) ScryfallBusy() else IOException("Scryfall error $code")
+
+class Scryfall(private val background: Boolean = false) {
+    private val base = "https://api.scryfall.com"
+
+    private companion object {
+        val lock = Mutex()
+        @Volatile var last = 0L
+        @Volatile var lastForeground = 0L
+        @Volatile var coolUntil = 0L
+        const val FOREGROUND_GAP = 100L
+        const val BACKGROUND_GAP = 700L
+        const val YIELD_MS = 6_000L
+    }
+
+    private fun now() = System.currentTimeMillis()
+
+    private suspend fun waitTurn() {
+        if (!background) {
+            lastForeground = now()
+            return
+        }
+        while (true) {
+            val t = now()
+            val pause = maxOf(lastForeground + YIELD_MS - t, coolUntil - t)
+            if (pause <= 0) return
+            delay(pause)
+        }
+    }
+
+    private suspend fun call(url: String, body: String? = null): Pair<Int, String> {
+        var attempt = 0
+        while (true) {
+            waitTurn()
+            val (code, text, retryAfter) = lock.withLock {
+                val gap = if (background) BACKGROUND_GAP else FOREGROUND_GAP
+                val wait = gap - (now() - last)
+                if (wait > 0) delay(wait)
                 try {
-                    conn.connectTimeout = 10_000
-                    conn.readTimeout = 20_000
-                    conn.setRequestProperty("User-Agent", USER_AGENT)
-                    conn.setRequestProperty("Accept", "application/json")
-                    if (body != null) {
-                        conn.requestMethod = "POST"
-                        conn.doOutput = true
-                        conn.setRequestProperty("Content-Type", "application/json")
-                        conn.outputStream.use { it.write(body.toByteArray()) }
-                    }
-                    val code = conn.responseCode
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
+                    request(url, body)
                 } finally {
-                    conn.disconnect()
+                    last = now()
                 }
             }
+            if (code != 429 || attempt >= 3) return code to text
+            val pause = (retryAfter ?: (1L shl attempt)) * 1000
+            coolUntil = maxOf(coolUntil, now() + maxOf(pause, 30_000L))
+            delay(pause)
+            attempt++
+        }
+    }
+
+    private suspend fun request(url: String, body: String?): Triple<Int, String, Long?> = withContext(Dispatchers.IO) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 20_000
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            Triple(code, stream?.bufferedReader()?.use { it.readText() } ?: "", conn.getHeaderField("Retry-After")?.toLongOrNull())
         } finally {
-            last = System.currentTimeMillis()
+            conn.disconnect()
         }
     }
 
@@ -53,13 +94,13 @@ class Scryfall {
         return when (code) {
             200 -> parseCard(JSONObject(text))
             404 -> null
-            else -> throw IOException("Scryfall error $code")
+            else -> throw failure(code)
         }
     }
 
     suspend fun getText(url: String): String {
         val (code, text) = call(url)
-        if (code != 200) throw IOException("Download failed ($code)")
+        if (code != 200) throw if (code == 429) ScryfallBusy() else IOException("Download failed ($code)")
         return text
     }
 
@@ -68,7 +109,7 @@ class Scryfall {
         return when (code) {
             200 -> parseCard(JSONObject(text))
             404 -> null
-            else -> throw IOException("Scryfall error $code")
+            else -> throw failure(code)
         }
     }
 
@@ -77,7 +118,7 @@ class Scryfall {
         return when (code) {
             200 -> printedName(JSONObject(text))
             404 -> null
-            else -> throw IOException("Scryfall error $code")
+            else -> throw failure(code)
         }
     }
 
@@ -86,7 +127,7 @@ class Scryfall {
         if (words.isEmpty()) return null
         val (code, text) = call("$base/cards/search?include_multilingual=true&unique=prints&q=" + enc("lang:$lang $words"))
         if (code == 404) return null
-        if (code != 200) throw IOException("Scryfall error $code")
+        if (code != 200) throw failure(code)
         val data = JSONObject(text).getJSONArray("data")
         val best = (0 until data.length()).map { data.getJSONObject(it) }
             .maxByOrNull { similarity(printedName(it), name) } ?: return null
@@ -107,7 +148,7 @@ class Scryfall {
         while (url != null && pages < 20) {
             val (code, text) = call(url)
             if (code == 404) break
-            if (code != 200) throw IOException("Scryfall error $code")
+            if (code != 200) throw failure(code)
             val page = JSONObject(text)
             val data = page.getJSONArray("data")
             for (i in 0 until data.length()) out.add(parseCard(data.getJSONObject(i)))
@@ -122,7 +163,7 @@ class Scryfall {
         val q = "otag:$tag (" + oracleIds.joinToString(" or ") { "oracleid:$it" } + ")"
         val (code, text) = call("$base/cards/search?unique=cards&q=" + enc(q))
         if (code == 404) return emptySet()
-        if (code != 200) throw IOException("Scryfall error $code")
+        if (code != 200) throw failure(code)
         val data = JSONObject(text).getJSONArray("data")
         return (0 until data.length()).mapNotNull { i ->
             val o = data.getJSONObject(i)
@@ -135,14 +176,14 @@ class Scryfall {
         return when (code) {
             200 -> JSONObject(text).getJSONArray("data").let { data -> (0 until data.length()).map { parseCard(data.getJSONObject(it)) } }
             404 -> emptyList()
-            else -> throw IOException("Scryfall error $code")
+            else -> throw failure(code)
         }
     }
 
     suspend fun collection(identifiers: List<JSONObject>): List<CardEntity> {
         val body = JSONObject().put("identifiers", JSONArray(identifiers)).toString()
         val (code, text) = call("$base/cards/collection", body)
-        if (code != 200) throw IOException("Scryfall error $code")
+        if (code != 200) throw failure(code)
         val data = JSONObject(text).getJSONArray("data")
         return (0 until data.length()).map { parseCard(data.getJSONObject(it)) }
     }

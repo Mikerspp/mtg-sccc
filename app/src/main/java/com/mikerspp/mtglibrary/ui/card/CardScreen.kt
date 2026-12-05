@@ -71,6 +71,7 @@ import com.mikerspp.mtglibrary.ui.PriceHistory
 import com.mikerspp.mtglibrary.ui.cardChartSeries
 import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.ui.MoveCopiesDialog
+import com.mikerspp.mtglibrary.ui.OwnedPrintings
 import com.mikerspp.mtglibrary.ui.euro
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -146,6 +147,10 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
     val lockedMap by remember { tradeStore.locked }.collectAsStateWithLifecycle(emptyMap())
     val history by remember(id) { repo.cardPrices(id) }.collectAsStateWithLifecycle(emptyList())
     var showPrints by remember { mutableStateOf(false) }
+    var addPrints by remember { mutableStateOf(false) }
+    val printings by remember(oracle) {
+        if (oracle == null) flowOf(emptyList()) else repo.ownedPrintings(oracle)
+    }.collectAsStateWithLifecycle(emptyList())
     var moveTo by remember { mutableStateOf<CardEntity?>(null) }
     var showAddDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -244,7 +249,13 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         if (entry?.printingChosen == false) {
             Text("Printing not confirmed", color = MaterialTheme.colorScheme.tertiary)
         }
-        OutlinedButton(onClick = { showPrints = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose printing") }
+        OwnedPrintings(printings, c.id) { onIdChange(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { addPrints = true }, modifier = Modifier.weight(1f)) { Text("Add printing") }
+            OutlinedButton(onClick = { showPrints = true }, modifier = Modifier.weight(1f)) {
+                Text(if (qty > 0) "Move copies" else "Other printing")
+            }
+        }
         if (d == null) {
             OutlinedButton(onClick = { showAddDeck = true }, modifier = Modifier.fillMaxWidth()) { Text("Add to deck") }
         }
@@ -305,8 +316,16 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
         }
     }
 
+    if (addPrints) {
+        PrintsSheet(c, onDismiss = { addPrints = false }, addMode = true) {}
+    }
     if (showPrints) {
-        PrintsSheet(c, onDismiss = { showPrints = false }) { picked ->
+        PrintsSheet(
+            c,
+            onDismiss = { showPrints = false },
+            title = if (qty > 0) "Move to another printing" else "Choose printing",
+            hint = if (qty > 0) "tap one to move copies there" else "tap one to see it",
+        ) { picked ->
             showPrints = false
             if (entry != null && picked.id != c.id && qty > 1) {
                 moveTo = picked
