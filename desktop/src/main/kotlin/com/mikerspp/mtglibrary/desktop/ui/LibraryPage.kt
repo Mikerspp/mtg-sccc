@@ -68,6 +68,9 @@ import com.mikerspp.mtglibrary.data.price
 import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.data.DayValue
 import com.mikerspp.mtglibrary.ui.ChartSeries
+import com.mikerspp.mtglibrary.ui.BasicLandsPanel
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import com.mikerspp.mtglibrary.ui.PriceHistory
 import com.mikerspp.mtglibrary.ui.VALUE_NOTE
 import androidx.compose.ui.window.Dialog
@@ -116,6 +119,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
     var pickDeck by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var valueDialog by remember { mutableStateOf(false) }
+    var landsDialog by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val roles by repo.roles.collectAsState()
     val roleStatus by repo.roleStatus.collectAsState()
@@ -247,6 +251,10 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                                 "Prices updated"
                             }
                         })
+                        DropdownMenuItem(text = { Text("Add basic lands") }, onClick = {
+                            menu = false
+                            landsDialog = true
+                        })
                         DropdownMenuItem(text = { Text("Value history") }, onClick = {
                             menu = false
                             valueDialog = true
@@ -360,6 +368,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
         }
     }
     if (valueDialog) ValueDialog(repo, onDismiss = { valueDialog = false })
+    if (landsDialog) LandsDialog(repo, onDismiss = { landsDialog = false })
     if (confirmRemove) {
         ConfirmDialog(
             title = "Remove ${selection.size} cards?",
@@ -420,6 +429,28 @@ private fun ValueDialog(repo: DesktopRepository, onDismiss: () -> Unit) {
                     "Prices are saved once a day while this app or the phone app runs with internet. Phone and PC share them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandsDialog(repo: DesktopRepository, onDismiss: () -> Unit) {
+    val owned by repo.owned.collectAsState()
+    val counts = remember(owned) { owned.associate { it.card.id to it.quantity + it.foilQuantity } }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, modifier = Modifier.width(620.dp).height(720.dp)) {
+            Column(Modifier.padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Add basic lands", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
+                }
+                BasicLandsPanel(
+                    owned = counts,
+                    load = { repo.basicLandPrints(it) },
+                    onAdd = { batch, foil -> repo.addPrintings(batch, foil) },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

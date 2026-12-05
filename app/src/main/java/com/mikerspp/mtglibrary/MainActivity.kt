@@ -4,6 +4,7 @@ package com.mikerspp.mtglibrary
 
 import android.widget.Toast
 import com.mikerspp.mtglibrary.ui.value.ValueScreen
+import com.mikerspp.mtglibrary.ui.lands.LandsScreen
 import com.mikerspp.mtglibrary.trade.FriendLibraryScreen
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
@@ -188,7 +189,11 @@ private fun AppNav() {
                     onSync = { nav.navigate("sync") },
                     onDeck = { nav.navigate("deck/$it") },
                     onValue = { nav.navigate("value") },
+                    onLands = { nav.navigate("lands") },
                 )
+            }
+            composable("lands") {
+                LandsScreen(onBack = { nav.popBackStack() })
             }
             composable("value") {
                 ValueScreen(onBack = { nav.popBackStack() })

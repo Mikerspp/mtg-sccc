@@ -95,7 +95,7 @@ import com.mikerspp.mtglibrary.data.price
 import kotlinx.coroutines.launch
 
 @Composable
-fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long) -> Unit, onValue: () -> Unit) {
+fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long) -> Unit, onValue: () -> Unit, onLands: () -> Unit) {
     val vm = appViewModel { CollectionViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val filters by vm.filters.collectAsStateWithLifecycle()
@@ -219,6 +219,10 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                             DropdownMenuItem(text = { Text("Update prices") }, onClick = {
                                 menu = false
                                 vm.refreshPrices()
+                            })
+                            DropdownMenuItem(text = { Text("Add basic lands") }, onClick = {
+                                menu = false
+                                onLands()
                             })
                             DropdownMenuItem(text = { Text("Value history") }, onClick = {
                                 menu = false

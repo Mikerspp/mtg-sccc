@@ -394,6 +394,20 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     suspend fun prints(oracleId: String): List<CardEntity> = withContext(Dispatchers.IO) { api.prints(oracleId) }
 
+    suspend fun basicLandPrints(name: String): List<CardEntity> = withContext(Dispatchers.IO) {
+        api.named(name)?.let { api.prints(it.oracleId) }.orEmpty()
+    }
+
+    fun addPrinting(card: CardEntity, foil: Boolean) {
+        cacheCard(card)
+        add(card.id, chosen = true, foil = foil)
+    }
+
+    fun addPrintings(batch: List<Pair<CardEntity, Int>>, foil: Boolean) {
+        mutate { l -> l.putCards(batch.map { it.first }.filter { it.id !in l.cards }) }
+        batch.forEach { (card, n) -> add(card.id, n, chosen = true, foil = foil) }
+    }
+
     private val priceLock = Mutex()
 
     suspend fun refreshPrices(progress: (Int, Int) -> Unit) = priceLock.withLock {

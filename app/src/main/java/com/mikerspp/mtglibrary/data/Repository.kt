@@ -154,6 +154,25 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
         touched()
     }
     suspend fun prints(oracleId: String) = api.prints(oracleId)
+
+    fun ownedPrintings(oracleId: String) = dao.ownedPrintings(oracleId)
+
+    val ownedCounts: Flow<Map<String, Int>> = owned.map { list -> list.associate { it.card.id to it.quantity + it.foilQuantity } }
+
+    suspend fun basicLandPrints(name: String): List<CardEntity> {
+        val card = api.named(name) ?: return emptyList()
+        return api.prints(card.oracleId)
+    }
+
+    suspend fun addPrinting(card: CardEntity, foil: Boolean) {
+        dao.upsertCard(card)
+        add(card.id, chosen = true, foil = foil)
+    }
+
+    suspend fun addPrintings(batch: List<Pair<CardEntity, Int>>, foil: Boolean) = db.withTransaction {
+        cacheCards(batch.map { it.first })
+        batch.forEach { (card, n) -> add(card.id, n, chosen = true, foil = foil) }
+    }
     suspend fun cacheCard(card: CardEntity) = dao.upsertCard(card)
 
     suspend fun cacheCards(cards: List<CardEntity>) {
