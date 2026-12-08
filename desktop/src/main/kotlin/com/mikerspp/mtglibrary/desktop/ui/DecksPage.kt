@@ -69,6 +69,9 @@ import com.mikerspp.mtglibrary.ui.BoardChips
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.ui.DeckRow
 import com.mikerspp.mtglibrary.ui.DeckDashboard
+import com.mikerspp.mtglibrary.ui.PlaytestState
+import com.mikerspp.mtglibrary.ui.PlaytestTable
+import com.mikerspp.mtglibrary.data.deckForPlaytest
 import com.mikerspp.mtglibrary.ui.DeckSummaryLine
 import com.mikerspp.mtglibrary.ui.FormatDialog
 import com.mikerspp.mtglibrary.ui.ImportDeckPanel
@@ -224,6 +227,7 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
     var query by remember(uid) { mutableStateOf("") }
     var formatDialog by remember { mutableStateOf(false) }
     var dashboard by remember(uid) { mutableStateOf(false) }
+    var playtest by remember(uid) { mutableStateOf<PlaytestState?>(null) }
     var missing by remember { mutableStateOf(false) }
     var message by remember(uid) { mutableStateOf<String?>(null) }
 
@@ -254,7 +258,10 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(deck.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!dashboard) {
+                if (playtest != null) {
+                    OutlinedButton(onClick = { playtest = null }) { Text("Close playtest") }
+                    Spacer(Modifier.width(8.dp))
+                } else if (!dashboard) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -273,7 +280,7 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
                     Text(if (dashboard) "Cards" else "Dashboard", Modifier.padding(start = 4.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                if (!dashboard) ViewMenu(view)
+                if (!dashboard && playtest == null) ViewMenu(view)
                 FilledTonalButton(onClick = { add = true }) {
                     Icon(Icons.Default.Add, null)
                     Text("Add cards", Modifier.padding(start = 4.dp))
@@ -283,6 +290,10 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         val close = { menu = false }
                         MenuEntry(if (dashboard) "Cards" else "Dashboard", close) { dashboard = !dashboard }
+                        MenuEntry("Playtest", close) {
+                            val (library, commanders) = deckForPlaytest(report)
+                            playtest = PlaytestState().also { it.start(library, commanders, report.commanderFormat) }
+                        }
                         MenuEntry("Missing cards", close) { missing = true }
                         MenuEntry("Copy deck list", close) {
                             clipboard.setText(AnnotatedString(deckText(report)))
@@ -296,13 +307,16 @@ private fun RowScope.DeckDetail(repo: DesktopRepository, uid: String, onDeleted:
                 }
             }
             DeckSummaryLine(report, onMissing = { missing = true })
-            if (!dashboard) BoardChips(report, board, { board = it }, Modifier.padding(top = 4.dp))
+            if (!dashboard && playtest == null) BoardChips(report, board, { board = it }, Modifier.padding(top = 4.dp))
             if (report.commanderFormat && !report.hasCommander) {
                 Text("Open a card in this deck and click Set as commander.", style = MaterialTheme.typography.bodySmall)
             }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
-        if (dashboard) {
+        val test = playtest
+        if (test != null) {
+            PlaytestTable(test, Modifier.fillMaxSize())
+        } else if (dashboard) {
             DeckDashboard(
                 report = report,
                 owned = owned,

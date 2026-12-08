@@ -169,6 +169,7 @@ fun DeckScreen(
     onScan: () -> Unit,
     onDeck: (Long) -> Unit,
     onDashboard: () -> Unit,
+    onPlaytest: () -> Unit,
 ) {
     val context = LocalContext.current
     val repo = context.repo
@@ -236,6 +237,7 @@ fun DeckScreen(
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             val close = { menu = false }
                             MenuEntry("Dashboard", close) { onDashboard() }
+                            MenuEntry("Playtest", close) { onPlaytest() }
                             MenuEntry("Missing cards", close) { missing = true }
                             MenuEntry("Export", close) {
                                 val intent = Intent(Intent.ACTION_SEND).apply {

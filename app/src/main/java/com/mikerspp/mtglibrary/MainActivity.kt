@@ -60,6 +60,7 @@ import com.mikerspp.mtglibrary.ui.isDark
 import com.mikerspp.mtglibrary.ui.card.CardScreen
 import com.mikerspp.mtglibrary.ui.collection.CollectionScreen
 import com.mikerspp.mtglibrary.ui.decks.DashboardScreen
+import com.mikerspp.mtglibrary.ui.decks.PlaytestScreen
 import com.mikerspp.mtglibrary.ui.decks.DeckScreen
 import com.mikerspp.mtglibrary.ui.decks.DecksScreen
 import com.mikerspp.mtglibrary.ui.decks.ImportDeckScreen
@@ -290,7 +291,11 @@ private fun AppNav() {
                         nav.navigate("deck/$id")
                     },
                     onDashboard = { nav.navigate("dashboard/${e.arguments?.getLong("id") ?: 0L}") },
+                    onPlaytest = { nav.navigate("playtest/${e.arguments?.getLong("id") ?: 0L}") },
                 )
+            }
+            composable("playtest/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
+                PlaytestScreen(deckId = e.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
             }
             composable("dashboard/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
                 DashboardScreen(deckId = e.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
