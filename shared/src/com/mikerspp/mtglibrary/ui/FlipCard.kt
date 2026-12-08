@@ -17,7 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
@@ -51,7 +51,7 @@ fun FlipCardImage(card: CardEntity, hiRes: Boolean, modifier: Modifier = Modifie
             FilledTonalIconButton(
                 onClick = { back = !back },
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
+                    .align(BiasAlignment(1f, -0.55f))
                     .padding(8.dp),
             ) { Icon(Icons.Default.Autorenew, if (back) "Show front" else "Show back") }
         }

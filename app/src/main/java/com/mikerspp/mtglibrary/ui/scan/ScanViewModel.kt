@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.Collector
 import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.similarity
 import kotlinx.coroutines.flow.MutableSharedFlow

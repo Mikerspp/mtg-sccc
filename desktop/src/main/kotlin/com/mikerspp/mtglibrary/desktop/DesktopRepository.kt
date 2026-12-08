@@ -47,6 +47,7 @@ import com.mikerspp.mtglibrary.data.PricePoint
 import com.mikerspp.mtglibrary.data.libraryHistory
 import com.mikerspp.mtglibrary.data.pricePoint
 import com.mikerspp.mtglibrary.data.today
+import com.mikerspp.mtglibrary.data.similarity
 import com.mikerspp.mtglibrary.data.fetchRoleTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -347,6 +348,20 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
                 )
             )
         }
+    }
+
+    suspend fun lookupScan(name: String, set: String?, number: String?): Pair<CardEntity, Boolean>? {
+        if (set != null && number != null) {
+            val exact = runCatching { withContext(Dispatchers.IO) { api.printing(set, number) } }.getOrNull()
+            val front = exact?.name?.substringBefore(" // ")
+            if (exact != null && front != null &&
+                (similarity(front, name) >= 0.6 || name.length >= 5 && front.startsWith(name, ignoreCase = true))
+            ) {
+                cacheCard(exact)
+                return exact to true
+            }
+        }
+        return lookupByName(name)?.let { it to false }
     }
 
     suspend fun lookupByName(name: String): CardEntity? {
