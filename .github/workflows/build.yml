@@ -9,6 +9,21 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run tests
+        run: ./gradlew :desktop:test --no-daemon
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -94,7 +109,7 @@ jobs:
 
   release:
     if: github.ref == 'refs/heads/main'
-    needs: [android, desktop]
+    needs: [test, android, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
