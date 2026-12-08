@@ -1,5 +1,6 @@
 package com.mikerspp.mtglibrary.desktop
 
+import com.mikerspp.mtglibrary.data.baselineFor
 import com.mikerspp.mtglibrary.data.PricePoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
@@ -74,6 +75,9 @@ class PriceStore(dir: File) {
 
     @Synchronized
     fun history(cardId: String): NavigableMap<String, PricePoint>? = byCard[cardId]?.let { TreeMap(it) }
+
+    @Synchronized
+    fun baseline(cardId: String, day: String): PricePoint? = byCard[cardId]?.let { baselineFor(it, day) }
 
     @Synchronized
     fun days(): List<String> = byDay.keys.sorted()

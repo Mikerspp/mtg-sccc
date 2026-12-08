@@ -2,6 +2,8 @@
 
 package com.mikerspp.mtglibrary.ui.collection
 
+import com.mikerspp.mtglibrary.ui.LocalShowTrend
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -197,7 +199,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                             )
                         }
                     }
-                    ViewMenu(view)
+                    ViewMenu(view, trendToggle = true)
                     Box {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.Default.SwapVert, "Sort") }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -323,7 +325,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            CardCollection(
+            CompositionLocalProvider(LocalShowTrend provides true) { CardCollection(
                 items = items,
                 state = view,
                 onOpen = open,
@@ -341,7 +343,7 @@ fun CollectionScreen(onCard: (String) -> Unit, onSync: () -> Unit, onDeck: (Long
                         CardRow(item.card, item.quantity, item.foil, onLongClick = { toggle(item) }, pending = item.pending, onClick = { open(item) })
                     }
                 }
-            }
+            } }
         }
     }
 

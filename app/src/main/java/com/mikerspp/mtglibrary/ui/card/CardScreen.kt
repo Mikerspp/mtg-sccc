@@ -2,6 +2,7 @@
 
 package com.mikerspp.mtglibrary.ui.card
 
+import com.mikerspp.mtglibrary.ui.TrendSince
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -302,6 +303,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
             ) { Text("Remove from library") }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        if (qty > 0) TrendSince(c, foils > 0 && normal == 0)
         PriceHistory("Price history", cardChartSeries(history, Prices.main), Prices.main)
         if (uses.isNotEmpty()) {
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))

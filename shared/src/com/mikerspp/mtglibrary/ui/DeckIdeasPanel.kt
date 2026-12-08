@@ -2,6 +2,10 @@
 
 package com.mikerspp.mtglibrary.ui
 
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -155,6 +159,10 @@ private fun IdeaDetail(
     val groups = remember(idea) { idea.cards.groupBy { it.group }.toList().sortedBy { IDEA_GROUPS.indexOf(it.first) } }
     val pickedCards = idea.cards.filter { it.card.oracleId in picked }
     val lands = pickedCards.count { isLand(it.card) }
+    var zoom by remember { mutableStateOf<IdeaCard?>(null) }
+    fun toggle(c: IdeaCard) {
+        picked = if (c.card.oracleId in picked) picked - c.card.oracleId else picked + c.card.oracleId
+    }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to ideas") }
@@ -162,27 +170,52 @@ private fun IdeaDetail(
                 Text(idea.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(roleSummary(idea), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            GalleryToggle()
         }
         Text(
-            "Tick the cards you want, then create the deck." + if (idea.commander != null) " The commander is added for you." else "",
+            (if (PickerView.gallery) "Tap cards to pick them. Long-press or right-click to read one. " else "Tick the cards you want. ") +
+                "Then create the deck." + if (idea.commander != null) " The commander is added for you." else "",
             Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            groups.forEach { (group, cards) ->
-                item(key = "h:$group") {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$group (${cards.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        val ids = cards.map { it.card.oracleId }.toSet()
-                        TextButton(onClick = { picked = if (picked.containsAll(ids)) picked - ids else picked + ids }) {
-                            Text(if (picked.containsAll(ids)) "Clear" else "All")
-                        }
+        @Composable
+        fun header(group: String, cards: List<IdeaCard>) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$group (${cards.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                val ids = cards.map { it.card.oracleId }.toSet()
+                TextButton(onClick = { picked = if (picked.containsAll(ids)) picked - ids else picked + ids }) {
+                    Text(if (picked.containsAll(ids)) "Clear" else "All")
+                }
+            }
+        }
+        if (PickerView.gallery) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(GALLERY_MIN),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                groups.forEach { (group, cards) ->
+                    item(key = "h:$group", span = { GridItemSpan(maxLineSpan) }) { header(group, cards) }
+                    gridItems(cards, key = { it.card.oracleId }) { c ->
+                        val uses = deckUses[c.card.oracleId] ?: 0
+                        PickTile(
+                            c.card,
+                            picked = c.card.oracleId in picked,
+                            badges = listOfNotNull("×${c.owned}", if (uses > 0) "in $uses ${if (uses == 1) "deck" else "decks"}" else null),
+                            onTap = { toggle(c) },
+                            onZoom = { zoom = c },
+                        )
                     }
                 }
-                items(cards, key = { it.card.oracleId }) { c ->
-                    IdeaCardRow(c, c.card.oracleId in picked, deckUses[c.card.oracleId] ?: 0) {
-                        picked = if (c.card.oracleId in picked) picked - c.card.oracleId else picked + c.card.oracleId
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                groups.forEach { (group, cards) ->
+                    item(key = "h:$group") { header(group, cards) }
+                    items(cards, key = { it.card.oracleId }) { c ->
+                        IdeaCardRow(c, c.card.oracleId in picked, deckUses[c.card.oracleId] ?: 0) { toggle(c) }
                     }
                 }
             }
@@ -204,6 +237,14 @@ private fun IdeaDetail(
                     }
                 },
             ) { Text("Create deck") }
+        }
+    }
+    zoom?.let { c ->
+        ZoomDialog(c.card, onDismiss = { zoom = null }) {
+            TextButton(onClick = {
+                toggle(c)
+                zoom = null
+            }) { Text(if (c.card.oracleId in picked) "Unpick" else "Pick") }
         }
     }
 }

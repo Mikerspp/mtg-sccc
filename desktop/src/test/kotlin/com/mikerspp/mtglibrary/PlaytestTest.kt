@@ -12,6 +12,7 @@ import com.mikerspp.mtglibrary.data.copyAsToken
 import com.mikerspp.mtglibrary.data.deckForPlaytest
 import com.mikerspp.mtglibrary.data.draw
 import com.mikerspp.mtglibrary.data.keep
+import com.mikerspp.mtglibrary.data.lifeBy
 import com.mikerspp.mtglibrary.data.mill
 import com.mikerspp.mtglibrary.data.move
 import com.mikerspp.mtglibrary.data.mulligan
@@ -120,5 +121,38 @@ class PlaytestTest {
         val g = newGame(library, commanders, true, Random(0))
         assertEquals(1, g.cards(Zone.COMMAND).size)
         assertEquals(BOARD_MAIN, lines[0].board)
+    }
+
+    @Test
+    fun tracksLandDrops() {
+        val lands = (1..20).map { card(it, type = "Basic Land — Forest") }
+        var g = newGame(lands, emptyList(), false, Random(1)).keep()
+        val hand = g.cards(Zone.HAND)
+        g = g.move(hand[0].uid, Zone.BATTLEFIELD)
+        assertEquals(1, g.landsThisTurn)
+        assertNull(g.note)
+        g = g.move(hand[1].uid, Zone.BATTLEFIELD)
+        assertEquals(2, g.landsThisTurn)
+        assertNotNull(g.note)
+        assertEquals(0, g.nextTurn().landsThisTurn)
+    }
+
+    @Test
+    fun logsByTurn() {
+        var g = game().keep()
+        val pc = g.cards(Zone.HAND).first()
+        g = g.move(pc.uid, Zone.BATTLEFIELD).nextTurn()
+        assertEquals(listOf(0, 1, 2), g.log.map { it.turn })
+        assertEquals("Played ${pc.card.name}", g.log[1].text)
+        assertTrue(g.log[2].text.startsWith("Drew "))
+    }
+
+    @Test
+    fun mergesLifeChanges() {
+        var g = game().keep().lifeBy(-1).lifeBy(-2)
+        assertEquals("Life 20 → 17", g.log.last().text)
+        assertEquals(2, g.log.size)
+        g = g.lifeBy(3)
+        assertEquals(1, g.log.size)
     }
 }

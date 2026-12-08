@@ -1,5 +1,8 @@
 package com.mikerspp.mtglibrary.ui
 
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
 import com.mikerspp.mtglibrary.data.price
 import com.mikerspp.mtglibrary.data.format
 import androidx.compose.foundation.background
@@ -565,10 +568,16 @@ fun AddCardsPanel(
         loading = false
     }
     val shown = if (allCards) remote.orEmpty() else local
+    var zoom by remember { mutableStateOf<CardEntity?>(null) }
+    fun add(c: CardEntity) {
+        onAdd(c)
+        status = "Added ${c.name}"
+    }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Add to ${boardLabel(board)}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            GalleryToggle()
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
         }
         OutlinedTextField(
@@ -623,27 +632,48 @@ fun AddCardsPanel(
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-        LazyColumn(Modifier.weight(1f)) {
-            if (shown.isEmpty() && !loading) {
-                item {
-                    Text(
-                        when {
-                            allCards && remoteQuery == null -> "Type a name or pick a filter."
-                            allCards -> "No cards found."
-                            owned.isEmpty() -> "Your library is empty. Try All cards."
-                            else -> "No cards match. Try All cards."
-                        },
-                        Modifier.padding(16.dp),
+        if (shown.isEmpty() && !loading) {
+            Text(
+                when {
+                    allCards && remoteQuery == null -> "Type a name or pick a filter."
+                    allCards -> "No cards found."
+                    owned.isEmpty() -> "Your library is empty. Try All cards."
+                    else -> "No cards match. Try All cards."
+                },
+                Modifier.padding(16.dp),
+            )
+        }
+        if (PickerView.gallery) {
+            if (shown.isNotEmpty()) {
+                Text(
+                    "Tap a card to add it. Long-press or right-click to read it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(GALLERY_MIN),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                gridItems(shown, key = { it.id }) { c ->
+                    val own = ownedCounts[c.oracleId] ?: 0
+                    val here = inDeck[c.oracleId] ?: 0
+                    PickTile(
+                        c,
+                        picked = here > 0,
+                        badges = listOfNotNull("own $own", if (here > 0) "in deck $here" else null),
+                        onTap = { add(c) },
+                        onZoom = { zoom = c },
                     )
                 }
             }
+        } else LazyColumn(Modifier.weight(1f)) {
             items(shown, key = { it.id }) { c ->
                 val own = ownedCounts[c.oracleId] ?: 0
                 val here = inDeck[c.oracleId] ?: 0
-                val add = {
-                    onAdd(c)
-                    status = "Added ${c.name}"
-                }
+                val add = { add(c) }
                 ListItem(
                     modifier = Modifier.clickable(onClick = add),
                     leadingContent = { CardThumb(c.imageSmall, 36.dp) },
@@ -666,6 +696,14 @@ fun AddCardsPanel(
                     },
                 )
             }
+        }
+    }
+    zoom?.let { c ->
+        ZoomDialog(c, onDismiss = { zoom = null }) {
+            TextButton(onClick = {
+                add(c)
+                zoom = null
+            }) { Text("Add") }
         }
     }
 }

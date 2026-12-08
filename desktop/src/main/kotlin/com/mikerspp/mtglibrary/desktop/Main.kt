@@ -1,5 +1,9 @@
 package com.mikerspp.mtglibrary.desktop
 
+import com.mikerspp.mtglibrary.ui.PickerView
+import kotlinx.coroutines.flow.map
+import java.util.prefs.Preferences
+import com.mikerspp.mtglibrary.data.PriceTrend
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -108,6 +112,13 @@ fun main() {
     val scanner = Scanner(repo, dir, scope)
     val app = DesktopApp(repo, server, settings, scanner)
     SingletonImageLoader.setSafe { context -> imageLoader(context, dir) }
+    val viewPrefs = Preferences.userRoot().node("mtglibrary/views")
+    PriceTrend.enabled = viewPrefs.get("priceTrend", "on") != "off"
+    PriceTrend.onToggle = { on -> viewPrefs.put("priceTrend", if (on) "on" else "off") }
+    PriceTrend.history = { id -> repo.prices.version.map { repo.prices.card(id) } }
+    PickerView.gallery = viewPrefs.get("pickerGallery", "off") == "on"
+    PickerView.onChange = { on -> viewPrefs.put("pickerGallery", if (on) "on" else "off") }
+    scope.launch { repo.priceBaselines.collect { PriceTrend.baselines = it } }
     server.start()
     scope.launch {
         try {
