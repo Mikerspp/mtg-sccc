@@ -24,7 +24,7 @@ import com.mikerspp.mtglibrary.trade.WantEntity
         StagedEntity::class, StagedCardEntity::class,
         CardRoleEntity::class, PricePointEntity::class, FriendLibraryEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -56,6 +56,13 @@ data class PricePointEntity(
 fun PricePoint.toEntity(localAt: Long) = PricePointEntity(cardId, day, eur, eurFoil, usd, usdFoil, at, localAt)
 
 data class OracleCount(val oracleId: String, val n: Int)
+
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cards ADD COLUMN power TEXT")
+        db.execSQL("ALTER TABLE cards ADD COLUMN toughness TEXT")
+    }
+}
 
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {

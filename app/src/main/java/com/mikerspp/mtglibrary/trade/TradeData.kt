@@ -192,6 +192,12 @@ interface TradeDao {
     @Upsert
     suspend fun putLibrary(l: FriendLibraryEntity)
 
+    @Query("SELECT * FROM friend_libraries WHERE receivedAt > :since")
+    suspend fun librariesSince(since: Long): List<FriendLibraryEntity>
+
+    @Query("SELECT friendId FROM friend_libraries")
+    suspend fun libraryIds(): List<String>
+
     @Query("DELETE FROM friend_libraries WHERE friendId = :id")
     suspend fun dropLibrary(id: String)
 

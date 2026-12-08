@@ -66,6 +66,7 @@ import com.mikerspp.mtglibrary.ui.Browse
 import com.mikerspp.mtglibrary.ui.ConfirmDialog
 import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.data.pt
 import com.mikerspp.mtglibrary.ui.PriceLines
 import com.mikerspp.mtglibrary.ui.PriceHistory
 import com.mikerspp.mtglibrary.ui.cardChartSeries
@@ -187,7 +188,7 @@ private fun CardPage(id: String, deckId: Long?, onIdChange: (String) -> Unit, on
                 .fillMaxWidth(0.8f)
                 .align(Alignment.CenterHorizontally),
         )
-        Text(c.typeLine, style = MaterialTheme.typography.bodyLarge)
+        Text(c.typeLine + (c.pt?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.bodyLarge)
         if (c.manaCost.isNotEmpty()) Text(c.manaCost, style = MaterialTheme.typography.bodyMedium)
         Text(
             "${c.setName} · ${c.setCode.uppercase()} #${c.collectorNumber} · ${c.rarity.replaceFirstChar { it.uppercase() }}",

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Paid
@@ -61,6 +62,8 @@ import com.mikerspp.mtglibrary.data.wishlistNotice
 import com.mikerspp.mtglibrary.ui.LocalHiResImages
 import com.mikerspp.mtglibrary.desktop.ui.DecksPage
 import com.mikerspp.mtglibrary.desktop.ui.LibraryPage
+import com.mikerspp.mtglibrary.desktop.ui.ScanPage
+import com.mikerspp.mtglibrary.desktop.scan.Scanner
 import com.mikerspp.mtglibrary.desktop.ui.SyncPage
 import com.mikerspp.mtglibrary.desktop.ui.TradePage
 import kotlinx.coroutines.CoroutineScope
@@ -71,7 +74,7 @@ import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import java.io.File
 
-class DesktopApp(val repo: DesktopRepository, val server: SyncServer, val settings: Settings)
+class DesktopApp(val repo: DesktopRepository, val server: SyncServer, val settings: Settings, val scanner: Scanner)
 
 private fun imageLoader(context: PlatformContext, dir: File): ImageLoader {
     val client = OkHttpClient.Builder()
@@ -102,7 +105,8 @@ fun main() {
     val settings = Settings(File(dir, "settings.json"))
     val repo = DesktopRepository(dir, scope)
     val server = SyncServer(repo, settings)
-    val app = DesktopApp(repo, server, settings)
+    val scanner = Scanner(repo, dir, scope)
+    val app = DesktopApp(repo, server, settings, scanner)
     SingletonImageLoader.setSafe { context -> imageLoader(context, dir) }
     server.start()
     scope.launch {
@@ -117,6 +121,7 @@ fun main() {
         Window(
             onCloseRequest = {
                 server.stop()
+                scanner.shutdown()
                 repo.flush()
                 exitApplication()
             },
@@ -160,7 +165,7 @@ fun AppTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
     }
 }
 
-private enum class Page { LIBRARY, DECKS, TRADE, SYNC }
+private enum class Page { LIBRARY, DECKS, SCAN, TRADE, SYNC }
 
 @Composable
 private fun Shell(app: DesktopApp) {
@@ -186,6 +191,12 @@ private fun Shell(app: DesktopApp) {
                     onClick = { page = Page.DECKS },
                     icon = { Icon(Icons.Default.Style, null) },
                     label = { Text("Decks") },
+                )
+                NavigationRailItem(
+                    selected = page == Page.SCAN,
+                    onClick = { page = Page.SCAN },
+                    icon = { Icon(Icons.Default.CameraAlt, null) },
+                    label = { Text("Scan") },
                 )
                 NavigationRailItem(
                     selected = page == Page.TRADE,
@@ -244,6 +255,7 @@ private fun Shell(app: DesktopApp) {
                         page = Page.DECKS
                     })
                     Page.DECKS -> DecksPage(app.repo, open = deckToOpen, onOpened = { deckToOpen = null })
+                    Page.SCAN -> ScanPage(app.repo, app.scanner)
                     Page.TRADE -> TradePage(app.repo)
                     Page.SYNC -> SyncPage(app.server, app.settings)
                 }

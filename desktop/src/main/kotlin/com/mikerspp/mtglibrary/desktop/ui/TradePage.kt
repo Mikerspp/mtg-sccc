@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.data.STATUS_CANCELLED
 import com.mikerspp.mtglibrary.data.STATUS_DONE
 import com.mikerspp.mtglibrary.data.STATUS_PENDING
@@ -104,6 +105,13 @@ fun TradePage(repo: DesktopRepository) {
     var stagedStatus by remember { mutableStateOf<String?>(null) }
     var stagedBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val friendLibs by repo.friends.libs.collectAsState()
+    val friendView = remember { FriendView() }
+    val friendList = remember(friendLibs) { friendLibs.values.sortedBy { it.name.lowercase() } }
+    val friend = friendLibs[friendView.friendId] ?: friendList.firstOrNull()
+    val friendShown = remember(friendView.cards, friendView.filters, friendView.wantedOnly, lib.wants, Prices.main) {
+        friendRows(friendView, lib)
+    }
 
     val binder = remember(lib) { binderRows(lib) }
     val wants = remember(lib) { lib.wants.values.mapNotNull { lib.cards[it.cardId] }.sortedBy { it.name.lowercase() } }
@@ -145,6 +153,7 @@ fun TradePage(repo: DesktopRepository) {
                     BadgedBox(badge = { if (pending > 0) Badge { Text("$pending") } }) { Text("Trades") }
                 })
                 Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Staged (${stagedList.size})") })
+                Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text("Friends (${friendList.size})") })
             }
             Box(Modifier.weight(1f)) {
                 when (tab) {
@@ -271,6 +280,10 @@ fun TradePage(repo: DesktopRepository) {
                             }
                         }
                     }
+                    4 -> FriendsTab(friendList, friend, lib, friendView, friendShown, ownedBy, selected) { o ->
+                        if (o.card.id !in lib.cards) repo.cacheCard(o.card)
+                        selected = o.card.id
+                    }
                     else -> if (trades.isEmpty()) {
                         Text("No trades yet.", Modifier.padding(24.dp))
                     } else {
@@ -296,6 +309,7 @@ fun TradePage(repo: DesktopRepository) {
             val ids = when (tab) {
                 1 -> wants.map { it.id }
                 3 -> stagedRows.map { it.first.id }
+                4 -> friendShown.map { it.card.id }
                 else -> binder.map { it.card.id }
             }
             VerticalDivider()
@@ -377,7 +391,7 @@ fun TradePage(repo: DesktopRepository) {
 }
 
 @Composable
-private fun StagedItem(card: CardEntity, normal: Int, foil: Int, wanted: Boolean, owned: Int, selected: Boolean, onClick: () -> Unit) {
+internal fun StagedItem(card: CardEntity, normal: Int, foil: Int, wanted: Boolean, owned: Int, selected: Boolean, onClick: () -> Unit) {
     val highlight = when {
         selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
         wanted -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)

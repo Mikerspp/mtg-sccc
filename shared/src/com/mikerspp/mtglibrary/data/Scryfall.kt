@@ -236,6 +236,8 @@ fun parseCard(o: JSONObject): CardEntity {
         edhrecRank = if (o.has("edhrec_rank") && !o.isNull("edhrec_rank")) o.optInt("edhrec_rank") else null,
         priceUsd = prices?.str("usd")?.toDoubleOrNull(),
         priceUsdFoil = (prices?.str("usd_foil") ?: prices?.str("usd_etched"))?.toDoubleOrNull(),
+        power = o.str("power") ?: front?.str("power") ?: "",
+        toughness = o.str("toughness") ?: front?.str("toughness") ?: "",
     )
 }
 

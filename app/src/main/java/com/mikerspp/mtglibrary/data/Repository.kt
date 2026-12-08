@@ -630,7 +630,12 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
             entries.map { it.cardId } + deckCards.map { it.cardId } + binder.map { it.cardId } + wants.map { it.cardId } +
                 trades.flatMap { t -> t.lines.map { it.cardId } } + staged.flatMap { st -> st.cards.map { it.cardId } }
             ).distinct()
+        val friendLibs = tdao.librariesSince(since).map { l ->
+            SyncFriendLib(l.friendId, tdao.friend(l.friendId)?.name ?: "Friend", l.receivedAt, l.json)
+        }
         return SyncState(
+            friendLibs = friendLibs,
+            friendIds = tdao.libraryIds(),
             prices = dao.pricesSince(since).map { it.toPoint() },
             binder = binder,
             wants = wants,

@@ -35,6 +35,7 @@ import com.mikerspp.mtglibrary.data.Prices
 import com.mikerspp.mtglibrary.data.format
 import com.mikerspp.mtglibrary.data.priceIn
 import com.mikerspp.mtglibrary.data.price
+import com.mikerspp.mtglibrary.data.pt
 
 @Composable
 fun CardThumb(url: String?, width: Dp = 40.dp) {
@@ -88,7 +89,7 @@ fun CardRow(
         headlineContent = { Text(card.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(
-                "${card.setCode.uppercase()} #${card.collectorNumber} · ${card.typeLine}",
+                "${card.setCode.uppercase()} #${card.collectorNumber} · ${card.typeLine}" + (card.pt?.let { " · $it" } ?: ""),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

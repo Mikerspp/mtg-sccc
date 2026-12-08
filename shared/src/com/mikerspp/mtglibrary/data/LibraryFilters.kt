@@ -6,6 +6,7 @@ enum class Sort(val label: String) {
     MANA("Mana value"),
     RECENT("Recently added"),
     SET("Set"),
+    POWER("Power"),
 }
 
 val CARD_TYPES = listOf("Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Planeswalker", "Land", "Battle")
@@ -17,6 +18,9 @@ data class Filters(
     val subtypes: Set<String> = emptySet(),
     val roles: Set<TagRole> = emptySet(),
     val mana: Int? = null,
+    val power: Int? = null,
+    val toughness: Int? = null,
+    val rulesText: Boolean = false,
     val set: String? = null,
     val unconfirmed: Boolean = false,
     val legendary: Boolean = false,
@@ -25,10 +29,11 @@ data class Filters(
 ) {
     val activeCount: Int
         get() = listOf(
-            colors.isNotEmpty(), types.isNotEmpty(), subtypes.isNotEmpty(), roles.isNotEmpty(), legendary, mana != null, set != null, unconfirmed, foilOnly,
+            colors.isNotEmpty(), types.isNotEmpty(), subtypes.isNotEmpty(), roles.isNotEmpty(), legendary, mana != null, power != null, toughness != null,
+            set != null, unconfirmed, foilOnly,
         ).count { it }
 
-    fun cleared() = Filters(query = query, sort = sort)
+    fun cleared() = Filters(query = query, sort = sort, rulesText = rulesText)
 
     fun withType(t: String): Filters {
         val next = if (t in types) types - t else types + t
@@ -41,12 +46,14 @@ fun applyFilters(all: List<OwnedCard>, f: Filters, roles: Map<String, Int> = emp
     val mana = f.mana
     val list = all.filter { o ->
         val c = o.card
-        (q.isEmpty() || c.name.contains(q, ignoreCase = true)) &&
+        matchesQuery(c, q, f.rulesText) &&
             matchesColors(c.colors, f.colors) &&
             (f.types.isEmpty() || f.types.any { c.typeLine.contains(it, ignoreCase = true) }) &&
             matchesSubtypes(c.typeLine, f.subtypes) &&
             matchesRoles(roles[c.oracleId], f.roles) &&
             (mana == null || (if (mana >= 7) c.cmc >= 7 else c.cmc.toInt() == mana)) &&
+            matchesStat(c.power, f.power) &&
+            matchesStat(c.toughness, f.toughness) &&
             (f.set == null || c.setCode == f.set) &&
             (!f.legendary || c.typeLine.contains("Legendary", ignoreCase = true)) &&
             (!f.unconfirmed || !o.printingChosen) &&
@@ -58,7 +65,23 @@ fun applyFilters(all: List<OwnedCard>, f: Filters, roles: Map<String, Int> = emp
         Sort.MANA -> list.sortedWith(compareBy({ it.card.cmc }, { it.card.name.lowercase() }))
         Sort.RECENT -> list.sortedByDescending { it.addedAt }
         Sort.SET -> list.sortedWith(compareBy({ it.card.setName }, { it.card.collectorNumber.padStart(6, '0') }))
+        Sort.POWER -> list.sortedWith(
+            compareByDescending<OwnedCard> { ptValue(it.card.power) ?: Int.MIN_VALUE }
+                .thenByDescending { ptValue(it.card.toughness) ?: Int.MIN_VALUE }
+                .thenBy { it.card.name.lowercase() }
+        )
     }
+}
+
+fun matchesQuery(c: CardEntity, q: String, rulesText: Boolean): Boolean {
+    if (q.isEmpty() || c.name.contains(q, ignoreCase = true)) return true
+    return rulesText && (c.oracleText.contains(q, ignoreCase = true) || c.typeLine.contains(q, ignoreCase = true))
+}
+
+fun matchesStat(value: String?, wanted: Int?): Boolean {
+    if (wanted == null) return true
+    val n = ptValue(value) ?: return false
+    return if (wanted >= 7) n >= 7 else n == wanted
 }
 
 fun setsOf(all: List<OwnedCard>): List<Pair<String, String>> =

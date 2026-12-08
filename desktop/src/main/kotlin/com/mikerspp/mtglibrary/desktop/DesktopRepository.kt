@@ -47,6 +47,7 @@ import com.mikerspp.mtglibrary.data.PricePoint
 import com.mikerspp.mtglibrary.data.libraryHistory
 import com.mikerspp.mtglibrary.data.pricePoint
 import com.mikerspp.mtglibrary.data.today
+import com.mikerspp.mtglibrary.data.similarity
 import com.mikerspp.mtglibrary.data.fetchRoleTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,6 +94,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     val lib = MutableStateFlow(load())
     val prices = PriceStore(dir)
+    val friends = FriendStore(dir)
 
     private val rolesFile = File(dir, "roles.json")
     private val roleChecked = HashMap<String, Long>()
@@ -348,6 +350,20 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
         }
     }
 
+    suspend fun lookupScan(name: String, set: String?, number: String?): Pair<CardEntity, Boolean>? {
+        if (set != null && number != null) {
+            val exact = runCatching { withContext(Dispatchers.IO) { api.printing(set, number) } }.getOrNull()
+            val front = exact?.name?.substringBefore(" // ")
+            if (exact != null && front != null &&
+                (similarity(front, name) >= 0.6 || name.length >= 5 && front.startsWith(name, ignoreCase = true))
+            ) {
+                cacheCard(exact)
+                return exact to true
+            }
+        }
+        return lookupByName(name)?.let { it to false }
+    }
+
     suspend fun lookupByName(name: String): CardEntity? {
         val l = lib.value
         val ownedIds = l.entries.keys
@@ -467,7 +483,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     fun setBracket(uid: String, bracket: Int?) = updateDeck(uid) { it.copy(bracket = bracket) }
 
-    suspend fun refreshStale() = refreshCards(lib.value.cards.values.filter { it.legalities.isEmpty() }.map { it.id })
+    suspend fun refreshStale() = refreshCards(lib.value.cards.values.filter { it.legalities.isEmpty() || it.power == null }.map { it.id })
 
     fun setCommander(uid: String, oracleId: String, on: Boolean) = updateDeck(uid) { d ->
         if (on) {

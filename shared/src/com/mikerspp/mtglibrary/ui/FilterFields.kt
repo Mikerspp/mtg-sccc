@@ -41,6 +41,7 @@ fun FilterFields(
     onChange: (Filters) -> Unit,
 ) {
     val gap = Arrangement.spacedBy(6.dp)
+    Toggle("Search rules text", f.rulesText) { onChange(f.copy(rulesText = it)) }
     FilterLabel("Colors")
     FlowRow(horizontalArrangement = gap) {
         COLOR_CHIPS.forEach { (c, label) ->
@@ -97,11 +98,27 @@ fun FilterFields(
             )
         }
     }
+    StatChips("Power", f.power) { onChange(f.copy(power = it)) }
+    StatChips("Toughness", f.toughness) { onChange(f.copy(toughness = it)) }
     FilterLabel("Set")
     SetPicker(f, sets, onChange)
     Toggle("Printing not confirmed only", f.unconfirmed) { onChange(f.copy(unconfirmed = it)) }
     Toggle("Foils only", f.foilOnly) { onChange(f.copy(foilOnly = it)) }
     TextButton(onClick = { onChange(f.cleared()) }) { Text("Clear filters") }
+}
+
+@Composable
+private fun StatChips(label: String, value: Int?, onChange: (Int?) -> Unit) {
+    FilterLabel(label)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (0..7).forEach { n ->
+            FilterChip(
+                selected = value == n,
+                onClick = { onChange(if (value == n) null else n) },
+                label = { Text(if (n == 7) "7+" else "$n") },
+            )
+        }
+    }
 }
 
 @Composable

@@ -162,7 +162,7 @@ interface MtgDao {
     @Query("UPDATE decks SET bracket = :bracket, updatedAt = :now WHERE id = :id")
     suspend fun setBracket(id: Long, bracket: Int?, now: Long)
 
-    @Query("SELECT id FROM cards WHERE legalities = ''")
+    @Query("SELECT id FROM cards WHERE legalities = '' OR power IS NULL")
     suspend fun staleCardIds(): List<String>
 
     @Upsert

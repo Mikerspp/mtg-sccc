@@ -140,9 +140,10 @@ class SyncServer(private val repo: DesktopRepository, private val settings: Sett
         val device = device(ex) ?: return 401 to "{}"
         val since = query(ex)["since"]?.toLongOrNull()
         val remote = SyncCodec.decode(body(ex))
+        repo.friends.merge(device.token, remote.friendLibs, remote.friendIds)
         val (reply, seq) = repo.mergeIncoming(remote, since)
         ex.responseHeaders.set("X-Seq", seq.toString())
-        ex.responseHeaders.set("X-Features", "trade,staged,decks")
+        ex.responseHeaders.set("X-Features", "trade,staged,decks,friends")
         lastSeen[device.token] = System.currentTimeMillis()
         settings.touch(device.token)
         val sent = changes(remote)

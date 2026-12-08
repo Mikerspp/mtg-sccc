@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.pt
 import com.mikerspp.mtglibrary.data.BOARD_MAIN
 import com.mikerspp.mtglibrary.data.BOARD_MAYBE
 import com.mikerspp.mtglibrary.data.BOARD_SIDE
@@ -141,7 +142,7 @@ fun CardDetail(
         }
         FlipCardImage(card, hiRes = true, modifier = Modifier.fillMaxWidth())
         Text(card.name, style = MaterialTheme.typography.titleLarge)
-        Text(card.typeLine, style = MaterialTheme.typography.bodyLarge)
+        Text(card.typeLine + (card.pt?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.bodyLarge)
         if (card.manaCost.isNotEmpty()) Text(card.manaCost, style = MaterialTheme.typography.bodyMedium)
         Text(
             "${card.setName} · ${card.setCode.uppercase()} #${card.collectorNumber} · ${card.rarity.replaceFirstChar { it.uppercase() }}",
