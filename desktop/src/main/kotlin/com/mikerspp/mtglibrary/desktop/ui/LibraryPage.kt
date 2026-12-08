@@ -2,6 +2,8 @@
 
 package com.mikerspp.mtglibrary.desktop.ui
 
+import com.mikerspp.mtglibrary.ui.LocalShowTrend
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -236,7 +238,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                         }
                     }
                 }
-                ViewMenu(view)
+                ViewMenu(view, trendToggle = true)
                 FilledTonalButton(onClick = { addDialog = true }) {
                     Icon(Icons.Default.Add, null)
                     Text("Add card", Modifier.padding(start = 6.dp))
@@ -312,7 +314,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                     )
                 }
             }
-            CardCollection(
+            CompositionLocalProvider(LocalShowTrend provides true) { CardCollection(
                 items = items,
                 state = view,
                 onOpen = { click(it) },
@@ -329,7 +331,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                     pending = item.pending,
                     onClick = { click(item) },
                 )
-            }
+            } }
         }
         selected?.let { id ->
             VerticalDivider()

@@ -12,6 +12,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +68,9 @@ fun CardRow(
     pending: Int = 0,
     onClick: () -> Unit,
 ) {
+    val trend = cardTrend(card, foil > 0 && foil >= quantity)
+    var expanded by remember(card.id) { mutableStateOf(false) }
+    Column {
     ListItem(
         modifier = Modifier
             .background(MaterialTheme.colorScheme.surface)
@@ -105,10 +114,23 @@ fun CardRow(
                     }
                     Text("×$quantity", style = MaterialTheme.typography.titleMedium)
                 }
-                Text(format(card.price()), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (trend != null) TrendMark(trend, Modifier.padding(end = 4.dp)) { expanded = !expanded }
+                    Text(format(card.price()), style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
     )
+    if (expanded && trend != null) {
+        InlineHistory(
+            card,
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+    }
 }
 
 @Composable

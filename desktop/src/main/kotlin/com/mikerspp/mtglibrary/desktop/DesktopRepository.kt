@@ -2,6 +2,8 @@
 
 package com.mikerspp.mtglibrary.desktop
 
+import kotlinx.coroutines.flow.combine
+import com.mikerspp.mtglibrary.data.addedDay
 import com.mikerspp.mtglibrary.data.BOARD_MAIN
 import com.mikerspp.mtglibrary.data.BOARD_MAYBE
 import com.mikerspp.mtglibrary.data.CardEntity
@@ -175,6 +177,12 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     val locked: StateFlow<Map<String, Int>> = lib
         .map { lockedByCard(it.trades.values) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    val priceBaselines: StateFlow<Map<String, PricePoint>> = combine(lib, prices.version) { l, _ ->
+        l.entries.values.mapNotNull { e -> prices.baseline(e.cardId, addedDay(e.addedAt))?.let { e.cardId to it } }.toMap()
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 

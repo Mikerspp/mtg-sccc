@@ -64,6 +64,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mikerspp.mtglibrary.data.CardEntity
+import com.mikerspp.mtglibrary.data.PriceTrend
+import com.mikerspp.mtglibrary.ui.cardTrend
+import com.mikerspp.mtglibrary.ui.trendColor
+import com.mikerspp.mtglibrary.ui.trendText
 import com.mikerspp.mtglibrary.ui.CARD_RATIO
 import com.mikerspp.mtglibrary.ui.LocalHiResImages
 import com.mikerspp.mtglibrary.ui.largeImage
@@ -160,7 +164,7 @@ private fun ViewMode.icon(): ImageVector = when (this) {
 }
 
 @Composable
-fun ViewMenu(state: ViewState) {
+fun ViewMenu(state: ViewState, trendToggle: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(state.mode.icon(), "Change view") }
@@ -174,6 +178,14 @@ fun ViewMenu(state: ViewState) {
                         state.updateMode(m)
                         open = false
                     },
+                )
+            }
+            if (trendToggle) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Price trend") },
+                    trailingIcon = { if (PriceTrend.enabled) Icon(Icons.Default.Check, null) },
+                    onClick = { PriceTrend.toggle() },
                 )
             }
             if (state.mode == ViewMode.GALLERY || state.mode == ViewMode.SHELVES) {
@@ -375,6 +387,22 @@ fun CardTile(
                 Text(
                     if (item.foil == item.quantity) "✦ foil" else "✦ ${item.foil}",
                     style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        cardTrend(item.card, item.foil > 0 && item.foil >= item.quantity)?.let { pct ->
+            Surface(
+                color = Color.Black.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(4.dp),
+            ) {
+                Text(
+                    trendText(pct),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (pct < 0) Color(0xFFFF8A80) else trendColor(pct),
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }

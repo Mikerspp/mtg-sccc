@@ -16,6 +16,7 @@ import com.mikerspp.mtglibrary.data.MIGRATION_3_4
 import com.mikerspp.mtglibrary.data.MIGRATION_7_8
 import com.mikerspp.mtglibrary.data.MIGRATION_8_9
 import com.mikerspp.mtglibrary.data.MIGRATION_9_10
+import com.mikerspp.mtglibrary.data.PriceTrend
 import com.mikerspp.mtglibrary.data.PriceWorker
 import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.Scryfall
@@ -31,12 +32,18 @@ import com.mikerspp.mtglibrary.ui.ThemeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         PriceWorker.schedule(this)
+        val prefs = getSharedPreferences("views", Context.MODE_PRIVATE)
+        PriceTrend.enabled = prefs.getString("priceTrend", "on") != "off"
+        PriceTrend.onToggle = { on -> prefs.edit().putString("priceTrend", if (on) "on" else "off").apply() }
+        PriceTrend.history = { id -> repo.cardPrices(id) }
+        scope.launch { repo.priceBaselines().collect { PriceTrend.baselines = it } }
     }
 
     private val db: AppDatabase by lazy {

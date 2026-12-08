@@ -92,6 +92,14 @@ interface MtgDao {
     @Query("SELECT * FROM price_points WHERE cardId = :cardId ORDER BY day")
     fun cardPrices(cardId: String): Flow<List<PricePointEntity>>
 
+    @Query(
+        """SELECT p.* FROM price_points p JOIN entries e ON p.cardId = e.cardId
+        WHERE p.day = COALESCE(
+            (SELECT MIN(q.day) FROM price_points q WHERE q.cardId = e.cardId AND q.day >= date(e.addedAt / 1000, 'unixepoch', 'localtime')),
+            (SELECT MAX(q.day) FROM price_points q WHERE q.cardId = e.cardId))"""
+    )
+    fun priceBaselines(): Flow<List<PricePointEntity>>
+
     @Query("SELECT * FROM price_points WHERE localAt > :since")
     suspend fun pricesSince(since: Long): List<PricePointEntity>
 

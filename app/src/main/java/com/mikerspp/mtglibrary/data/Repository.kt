@@ -342,6 +342,8 @@ class Repository(private val db: AppDatabase, private val api: Scryfall) {
 
     fun cardPrices(cardId: String): Flow<List<PricePoint>> = dao.cardPrices(cardId).map { l -> l.map { it.toPoint() } }
 
+    fun priceBaselines(): Flow<Map<String, PricePoint>> = dao.priceBaselines().map { l -> l.associate { it.cardId to it.toPoint() } }
+
     suspend fun libraryValueHistory(money: Money): List<DayValue> {
         val usd = money == Money.USD
         val untrackedIds = dao.untrackedIds().toSet()

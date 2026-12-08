@@ -1,5 +1,6 @@
 package com.mikerspp.mtglibrary.desktop.ui
 
+import com.mikerspp.mtglibrary.ui.TrendSince
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -261,6 +262,7 @@ fun CardDetail(
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        if (normal + foils > 0) TrendSince(card, foils > 0 && normal == 0)
         PriceHistory("Price history", cardChartSeries(history, Prices.main), Prices.main)
         if (uses.isNotEmpty()) {
             Text("In decks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
