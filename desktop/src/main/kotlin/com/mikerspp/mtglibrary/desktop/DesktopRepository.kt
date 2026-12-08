@@ -93,6 +93,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     val lib = MutableStateFlow(load())
     val prices = PriceStore(dir)
+    val friends = FriendStore(dir)
 
     private val rolesFile = File(dir, "roles.json")
     private val roleChecked = HashMap<String, Long>()

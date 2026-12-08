@@ -79,6 +79,18 @@ data class SyncTrade(
     val lines: List<SyncTradeLine>,
 )
 
+data class SyncFriendLib(val friendId: String, val name: String, val receivedAt: Long, val json: String)
+
+data class FriendCard(val card: CardEntity, val normal: Int, val foil: Int)
+
+fun parseFriendCards(json: String): List<FriendCard> {
+    val arr = JSONObject(json).optJSONArray("cards") ?: return emptyList()
+    return (0 until arr.length()).map { i ->
+        val o = arr.getJSONObject(i)
+        FriendCard(SyncCodec.cardFromJson(o.getJSONObject("card")), o.optInt("normal"), o.optInt("foil"))
+    }
+}
+
 data class StagedCard(val cardId: String, val quantity: Int, val foilQuantity: Int)
 
 data class SyncStaged(
@@ -113,6 +125,8 @@ data class SyncState(
     val trades: List<SyncTrade> = emptyList(),
     val staged: List<SyncStaged> = emptyList(),
     val prices: List<PricePoint> = emptyList(),
+    val friendLibs: List<SyncFriendLib> = emptyList(),
+    val friendIds: List<String>? = null,
 )
 
 fun mergeStates(a: SyncState, b: SyncState): SyncState {
@@ -230,6 +244,10 @@ object SyncCodec {
                     JSONObject().put("cardId", c.cardId).put("quantity", c.quantity).put("foilQuantity", c.foilQuantity)
                 }))
         }))
+        .put("friendLibs", JSONArray(s.friendLibs.map { f ->
+            JSONObject().put("friendId", f.friendId).put("name", f.name).put("receivedAt", f.receivedAt).put("json", f.json)
+        }))
+        .apply { s.friendIds?.let { put("friendIds", JSONArray(it)) } }
         .put("prices", JSONArray(s.prices.groupBy { it.day }.map { (day, list) ->
             JSONObject().put("day", day).put("rows", JSONArray(list.map { p ->
                 JSONArray().put(p.cardId).put(p.eur.orNull()).put(p.eurFoil.orNull()).put(p.usd.orNull()).put(p.usdFoil.orNull()).put(p.at)
@@ -307,6 +325,10 @@ object SyncCodec {
                     },
                 )
             },
+            friendLibs = o.objects("friendLibs").map { f ->
+                SyncFriendLib(f.getString("friendId"), f.optString("name"), f.optLong("receivedAt"), f.optString("json"))
+            },
+            friendIds = o.optJSONArray("friendIds")?.let { a -> (0 until a.length()).map { a.getString(it) } },
             prices = o.objects("prices").flatMap { d ->
                 val day = d.getString("day")
                 val rows = d.optJSONArray("rows") ?: JSONArray()
