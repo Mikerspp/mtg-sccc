@@ -1,5 +1,6 @@
 package com.mikerspp.mtglibrary
 
+import com.mikerspp.mtglibrary.ui.PickerView
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
@@ -43,6 +44,8 @@ class App : Application(), SingletonImageLoader.Factory {
         PriceTrend.enabled = prefs.getString("priceTrend", "on") != "off"
         PriceTrend.onToggle = { on -> prefs.edit().putString("priceTrend", if (on) "on" else "off").apply() }
         PriceTrend.history = { id -> repo.cardPrices(id) }
+        PickerView.gallery = prefs.getString("pickerGallery", "off") == "on"
+        PickerView.onChange = { on -> prefs.edit().putString("pickerGallery", if (on) "on" else "off").apply() }
         scope.launch { repo.priceBaselines().collect { PriceTrend.baselines = it } }
     }
 
