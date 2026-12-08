@@ -215,7 +215,7 @@ fun LibraryPage(repo: DesktopRepository, onOpenDeck: (String) -> Unit) {
                 OutlinedTextField(
                     value = filters.query,
                     onValueChange = { filters = filters.copy(query = it) },
-                    placeholder = { Text("Search by name") },
+                    placeholder = { Text(if (filters.rulesText) "Search name or rules text" else "Search by name") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),

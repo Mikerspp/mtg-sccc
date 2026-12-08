@@ -40,7 +40,16 @@ data class CardEntity(
     val edhrecRank: Int? = null,
     val priceUsd: Double? = null,
     val priceUsdFoil: Double? = null,
+    val power: String? = null,
+    val toughness: String? = null,
 )
+
+val CardEntity.pt: String? get() = power?.takeIf { it.isNotEmpty() }?.let { "$it/${toughness.orEmpty()}" }
+
+fun ptValue(s: String?): Int? {
+    if (s.isNullOrEmpty()) return null
+    return Regex("^-?\\d+").find(s)?.value?.toIntOrNull() ?: 0
+}
 
 @Entity(tableName = "entries")
 data class EntryEntity(

@@ -36,7 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mikerspp.mtglibrary.data.Filters
 import com.mikerspp.mtglibrary.data.OwnedCard
 import com.mikerspp.mtglibrary.data.Prices
@@ -57,6 +59,13 @@ import com.mikerspp.mtglibrary.ui.views.ViewMenu
 import com.mikerspp.mtglibrary.ui.views.rememberViewState
 import kotlinx.coroutines.launch
 
+class FriendLibraryState : ViewModel() {
+    var name by mutableStateOf("")
+    var cards by mutableStateOf<List<OwnedCard>?>(null)
+    var filters by mutableStateOf(Filters())
+    var onlyWanted by mutableStateOf(false)
+}
+
 @Composable
 fun FriendLibraryScreen(friendId: String, onBack: () -> Unit, onCard: (String) -> Unit) {
     val context = LocalContext.current
@@ -65,14 +74,15 @@ fun FriendLibraryScreen(friendId: String, onBack: () -> Unit, onCard: (String) -
     val infos by remember { store.friendLibraries }.collectAsStateWithLifecycle(emptyMap())
     val wants by remember { store.wantIds }.collectAsStateWithLifecycle(emptySet())
     val info = infos[friendId]
-    var name by remember { mutableStateOf("") }
-    var cards by remember { mutableStateOf<List<OwnedCard>?>(null) }
+    val state = viewModel { FriendLibraryState() }
+    val name = state.name
+    val cards = state.cards
+    val filters = state.filters
+    val onlyWanted = state.onlyWanted
     LaunchedEffect(friendId, info?.receivedAt) {
-        name = store.friend(friendId)?.name ?: "Friend"
-        cards = store.friendLibrary(friendId)?.map { OwnedCard(it.card, it.normal, it.foil, true, 0) }.orEmpty()
+        state.name = store.friend(friendId)?.name ?: "Friend"
+        state.cards = store.friendLibrary(friendId)?.map { OwnedCard(it.card, it.normal, it.foil, true, 0) }.orEmpty()
     }
-    var filters by remember { mutableStateOf(Filters()) }
-    var onlyWanted by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
     val view = rememberViewState("friend")
     val all = cards.orEmpty()
@@ -114,11 +124,11 @@ fun FriendLibraryScreen(friendId: String, onBack: () -> Unit, onCard: (String) -
             }
             OutlinedTextField(
                 value = filters.query,
-                onValueChange = { filters = filters.copy(query = it) },
+                onValueChange = { state.filters = filters.copy(query = it) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Search by name") },
+                placeholder = { Text(if (filters.rulesText) "Search name or rules text" else "Search by name") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
                     IconButton(onClick = { sheet = true }) {
@@ -131,7 +141,7 @@ fun FriendLibraryScreen(friendId: String, onBack: () -> Unit, onCard: (String) -
             )
             FilterChip(
                 selected = onlyWanted,
-                onClick = { onlyWanted = !onlyWanted },
+                onClick = { state.onlyWanted = !onlyWanted },
                 label = { Text("On my wishlist $wantedCount") },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
@@ -160,7 +170,7 @@ fun FriendLibraryScreen(friendId: String, onBack: () -> Unit, onCard: (String) -
                     .padding(bottom = 32.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                FilterFields(filters, setsOf(all), subtypeCounts(all.map { it.card }, filters.types), null, null) { filters = it }
+                FilterFields(filters, setsOf(all), subtypeCounts(all.map { it.card }, filters.types), null, null) { state.filters = it }
             }
         }
     }

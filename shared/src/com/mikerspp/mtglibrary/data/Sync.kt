@@ -348,6 +348,8 @@ object SyncCodec {
         .put("edhrecRank", c.edhrecRank ?: JSONObject.NULL)
         .put("priceUsd", c.priceUsd ?: JSONObject.NULL)
         .put("priceUsdFoil", c.priceUsdFoil ?: JSONObject.NULL)
+        .put("power", c.power ?: JSONObject.NULL)
+        .put("toughness", c.toughness ?: JSONObject.NULL)
 
     fun cardFromJson(o: JSONObject) = CardEntity(
         id = o.getString("id"),
@@ -375,6 +377,8 @@ object SyncCodec {
         edhrecRank = if (o.has("edhrecRank") && !o.isNull("edhrecRank")) o.optInt("edhrecRank") else null,
         priceUsd = if (o.isNull("priceUsd")) null else o.optDouble("priceUsd"),
         priceUsdFoil = if (o.isNull("priceUsdFoil")) null else o.optDouble("priceUsdFoil"),
+        power = o.nullableString("power"),
+        toughness = o.nullableString("toughness"),
     )
 
     private fun JSONObject.objects(key: String): List<JSONObject> {

@@ -15,6 +15,7 @@ import com.mikerspp.mtglibrary.data.MIGRATION_2_3
 import com.mikerspp.mtglibrary.data.MIGRATION_3_4
 import com.mikerspp.mtglibrary.data.MIGRATION_7_8
 import com.mikerspp.mtglibrary.data.MIGRATION_8_9
+import com.mikerspp.mtglibrary.data.MIGRATION_9_10
 import com.mikerspp.mtglibrary.data.PriceWorker
 import com.mikerspp.mtglibrary.data.Repository
 import com.mikerspp.mtglibrary.data.Scryfall
@@ -40,7 +41,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     private val db: AppDatabase by lazy {
         Room.databaseBuilder(this, AppDatabase::class.java, "mtg.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .build()
     }
 

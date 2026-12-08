@@ -467,7 +467,7 @@ class DesktopRepository(dir: File, private val scope: CoroutineScope) {
 
     fun setBracket(uid: String, bracket: Int?) = updateDeck(uid) { it.copy(bracket = bracket) }
 
-    suspend fun refreshStale() = refreshCards(lib.value.cards.values.filter { it.legalities.isEmpty() }.map { it.id })
+    suspend fun refreshStale() = refreshCards(lib.value.cards.values.filter { it.legalities.isEmpty() || it.power == null }.map { it.id })
 
     fun setCommander(uid: String, oracleId: String, on: Boolean) = updateDeck(uid) { d ->
         if (on) {
